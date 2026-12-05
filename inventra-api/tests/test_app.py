@@ -14,6 +14,7 @@ import zxingcpp
 from app import app, db
 from import_sqlite import import_sqlite
 from migrate import DEFAULT_URL, migrate
+from domain.receipt_helpers import combine_receipt_items
 from domain.receipt_parser import parse_receipt
 
 SAMPLE = (
@@ -115,6 +116,23 @@ def test_parser_reads_sample_without_raw_private_data():
     assert receipt["total"] is not None
 
 
+def test_repeated_receipt_code_combines_quantity_and_amount():
+    lines = [
+        {"name": "CHEIRO VERDE UN MISTO", "code": "22968", "unit": "UN",
+         "quantity": "1", "unit_price": "4.29", "amount": "4.29"}
+        for _ in range(4)
+    ]
+    lines.append({"name": "OUTRO ITEM", "code": "22969", "unit": "UN",
+                  "quantity": "1", "unit_price": "2.00", "amount": "2.00"})
+    combined = combine_receipt_items(lines)
+    assert len(combined) == 2
+    assert combined[0]["name"] == "CHEIRO VERDE UN MISTO"
+    assert combined[0]["quantity"] == "4"
+    assert combined[0]["amount"] == "17.16"
+    assert combined[0]["unit_price"] == "4.29"
+    assert len(lines) == 5
+
+
 def test_failed_qr_photo_is_saved_with_diagnostics(tmp_path):
     previous = dict(app.config)
     app.config.update(TESTING=True, QR_DEBUG_DIR=str(tmp_path / "qr-debug"))
@@ -204,19 +222,27 @@ def test_import_dashboard_duplicate_and_withdrawal(client):
     assert preview.status_code == 200
     assert "access_key" not in preview.json["receipt"]
     assert "store_cnpj" not in preview.json["receipt"]
+    assert len(preview.json["receipt"]["items"]) == 5
+    milk = next(item for item in preview.json["receipt"]["items"] if item["code"] == "23951")
+    assert milk["quantity"] == "3"
+    assert milk["amount"] == "20.37"
 
     created = upload(client, "yes")
     assert created.status_code == 201
-    assert created.json["item_count"] == 7
+    assert created.json["item_count"] == 5
     assert upload(client).status_code == 409
 
     dashboard = client.get("/api/dashboard").json
+    assert dashboard["receipts"][0]["item_count"] == 5
     assert len(dashboard["months"]) == 1
     assert dashboard["months"][0]["count"] == 1
     assert dashboard["months"][0]["tax_count"] == 1
     assert len(client.get("/api/prices").json["observations"]) == 7
 
     receipt_id = created.json["id"]
+    detail = client.get(f"/api/receipts/{receipt_id}").json
+    assert len(detail["items"]) == 5
+    assert next(item for item in detail["items"] if item["code"] == "23951")["amount"] == "20.37"
     assert (
         client.post(
             f"/api/receipts/{receipt_id}/sharing", json={"shared": False}

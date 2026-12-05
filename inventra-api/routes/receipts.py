@@ -4,8 +4,9 @@ from hashlib import sha256
 
 from flask import Blueprint, current_app, jsonify, request
 
+from application.product_grouping import product_identity
 from application.receipt_import import parse_receipt_source
-from domain.receipt_helpers import product_key, public_receipt, summarize_months
+from domain.receipt_helpers import combine_receipt_items, product_key, public_receipt, summarize_months
 from domain.receipt_parser import ReceiptParseError
 from infrastructure.database import db
 
@@ -23,8 +24,9 @@ def receipt_from_request():
 
 @bp.route("/api/dashboard")
 def api_dashboard():
-    receipts = db().execute("""SELECT id, store, issued_at, total, approx_tax, shared,
-        (SELECT COUNT(*) FROM items WHERE receipt_id = receipts.id) AS item_count
+    identity = product_identity(True)
+    receipts = db().execute(f"""SELECT id, store, issued_at, total, approx_tax, shared,
+        (SELECT COUNT(DISTINCT {identity}) FROM items i WHERE i.receipt_id = receipts.id) AS item_count
         FROM receipts ORDER BY issued_at DESC, id DESC""").fetchall()
     months = summarize_months(receipts)
     available_store_count = (
@@ -107,7 +109,7 @@ def api_create_receipt():
             ],
         )
         db().commit()
-        return jsonify(id=receipt_id, item_count=len(parsed["items"])), 201
+        return jsonify(id=receipt_id, item_count=len(combine_receipt_items(parsed["items"]))), 201
     except (ReceiptParseError, OSError, ValueError) as exc:
         return jsonify(error=str(exc)), 400
 
@@ -128,13 +130,13 @@ def api_receipt_detail(receipt_id):
     items = (
         db()
         .execute(
-            """SELECT id, name, quantity, unit, unit_price, amount
+            """SELECT id, name, code, quantity, unit, unit_price, amount
         FROM items WHERE receipt_id = %s ORDER BY id""",
             (receipt_id,),
         )
         .fetchall()
     )
-    return jsonify(receipt=dict(receipt), items=[dict(row) for row in items])
+    return jsonify(receipt=dict(receipt), items=combine_receipt_items(items))
 
 
 @bp.route("/api/receipts/<int:receipt_id>/sharing", methods=["POST"])
