@@ -21,6 +21,7 @@ const monthLabel = (value: string) => new Date(`${value}-01T12:00:00`).toLocaleD
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, { cache: "no-store", ...init });
+  if (response.status === 204) return undefined as T;
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "Não foi possível concluir a operação.");
   return data as T;
@@ -142,6 +143,23 @@ export default function Home() {
     } catch (e) { setError((e as Error).message); }
   };
 
+  const deleteReceipt = async (receipt: Receipt) => {
+    if (!window.confirm(`Excluir a nota de ${receipt.store} de ${dateLabel(receipt.issued_at)}? Os itens e preços compartilhados desta nota também serão removidos.`)) return;
+    setBusy(true); setError("");
+    try {
+      await api<void>(`/receipts/${receipt.id}`, { method: "DELETE" });
+      setSelectedReceipt(null);
+      setReceiptDetail(null);
+      setSelectedProducts([]);
+      setQuantities({});
+      setPlan(null);
+      setPlanAttempted(false);
+      await refresh();
+      setNotice("Nota excluída do seu histórico.");
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
   const saveSettings = async (mode: typeof shareMode) => {
     try {
       await api("/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ share_mode: mode }) });
@@ -224,7 +242,7 @@ export default function Home() {
 
       {tab === "settings" && <section className="narrow"><div className="eyebrow">SUAS PREFERÊNCIAS</div><h1 className="page-title">Você decide o que compartilha.</h1><p className="lead">Esta escolha vale somente para notas futuras. Você pode mudar a decisão em uma nota específica depois.</p><div className="panel settings-panel"><h3>Compartilhamento de preços</h3><p>Publicamos apenas produto, preço, supermercado e data aproximada. Nunca a nota completa ou os dados do consumidor.</p>{([ ["ask", "Perguntar em cada nota", "Escolha ao importar cada nova nota."], ["always", "Compartilhar notas futuras", "Ative expressamente e confira a escolha em cada importação."], ["never", "Não compartilhar notas futuras", "Mantenha seus preços somente no histórico privado."] ] as const).map(([mode, title, description]) => <button className={`setting-option ${shareMode === mode ? "selected" : ""}`} key={mode} onClick={() => saveSettings(mode)}><span className="radio"><i/></span><span><strong>{title}</strong><small>{description}</small></span></button>)}</div><div className="privacy-note"><Icon name="shield"/><p>Você pode retirar uma contribuição abrindo a nota no seu histórico. Páginas já armazenadas por buscadores podem demorar para desaparecer.</p></div></section>}
 
-      {selectedReceipt && receiptDetail && <div className="modal-backdrop" onClick={() => setSelectedReceipt(null)}><div className="modal" role="dialog" aria-modal="true" aria-label="Detalhes da nota" onClick={(e) => e.stopPropagation()}><button className="close" onClick={() => setSelectedReceipt(null)}>×</button><div className="eyebrow">NOTA FISCAL</div><h2>{receiptDetail.receipt.store}</h2><p>{dateLabel(receiptDetail.receipt.issued_at)} · {receiptDetail.items.length} itens</p><div className="modal-summary"><div><span>VALOR PAGO</span><strong>{currency(receiptDetail.receipt.total)}</strong></div><div><span>TRIBUTOS APROX.</span><strong>{currency(receiptDetail.receipt.approx_tax)}</strong></div></div><div className="modal-items">{receiptDetail.items.map((item, i) => <div key={i}><span>{item.name}<small>{item.quantity} {item.unit}</small></span><strong>{currency(item.amount)}</strong></div>)}</div><div className="modal-sharing"><div><strong>Preços públicos</strong><small>{receiptDetail.receipt.shared ? "Compartilhados sem seus dados pessoais" : "Somente no seu histórico"}</small></div><button className="button secondary" onClick={() => updateSharing(receiptDetail.receipt.id, !receiptDetail.receipt.shared)}>{receiptDetail.receipt.shared ? "Retirar contribuição" : "Compartilhar preços"}</button></div></div></div>}
+      {selectedReceipt && receiptDetail && <div className="modal-backdrop" onClick={() => setSelectedReceipt(null)}><div className="modal" role="dialog" aria-modal="true" aria-label="Detalhes da nota" onClick={(e) => e.stopPropagation()}><button className="close" onClick={() => setSelectedReceipt(null)}>×</button><div className="eyebrow">NOTA FISCAL</div><h2>{receiptDetail.receipt.store}</h2><p>{dateLabel(receiptDetail.receipt.issued_at)} · {receiptDetail.items.length} itens</p><div className="modal-summary"><div><span>VALOR PAGO</span><strong>{currency(receiptDetail.receipt.total)}</strong></div><div><span>TRIBUTOS APROX.</span><strong>{currency(receiptDetail.receipt.approx_tax)}</strong></div></div><div className="modal-items">{receiptDetail.items.map((item, i) => <div key={i}><span>{item.name}<small>{item.quantity} {item.unit}</small></span><strong>{currency(item.amount)}</strong></div>)}</div><div className="modal-sharing"><div><strong>Preços públicos</strong><small>{receiptDetail.receipt.shared ? "Compartilhados sem seus dados pessoais" : "Somente no seu histórico"}</small></div><button className="button secondary" onClick={() => updateSharing(receiptDetail.receipt.id, !receiptDetail.receipt.shared)}>{receiptDetail.receipt.shared ? "Retirar contribuição" : "Compartilhar preços"}</button></div><button className="button danger modal-delete" disabled={busy} onClick={() => deleteReceipt(receiptDetail.receipt)}>Excluir nota</button></div></div>}
       {loading && <div className="loading">Carregando suas compras...</div>}
     </main>
   </div>;

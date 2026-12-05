@@ -137,6 +137,19 @@ def api_receipt_detail(receipt_id):
     return jsonify(receipt=dict(receipt), items=[dict(row) for row in items])
 
 
+@bp.route("/api/receipts/<int:receipt_id>", methods=["DELETE"])
+def api_delete_receipt(receipt_id):
+    deleted = db().execute(
+        "DELETE FROM receipts WHERE id = %s RETURNING id", (receipt_id,)
+    ).fetchone()
+    if not deleted:
+        return jsonify(error="Receipt not found."), 404
+    db().execute("""DELETE FROM dismissed_suggestions d
+        WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.product_key = d.product_key)""")
+    db().commit()
+    return "", 204
+
+
 @bp.route("/api/receipts/<int:receipt_id>/sharing", methods=["POST"])
 def api_receipt_sharing(receipt_id):
     payload = request.get_json(silent=True) or {}

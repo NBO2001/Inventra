@@ -227,6 +227,27 @@ def test_import_dashboard_duplicate_and_withdrawal(client):
     assert client.get("/api/dashboard").json["months"][0]["count"] == 1
 
 
+def test_delete_receipt_removes_items_shared_prices_and_allows_reimport(client):
+    created = upload(client, "yes")
+    assert created.status_code == 201
+    receipt_id = created.json["id"]
+    public_product = client.get("/api/public/products").json["products"][0]
+    assert client.get(f"/api/public/products/{public_product['slug']}").status_code == 200
+
+    deleted = client.delete(f"/api/receipts/{receipt_id}")
+    assert deleted.status_code == 204
+    assert client.get(f"/api/receipts/{receipt_id}").status_code == 404
+    assert client.delete(f"/api/receipts/{receipt_id}").status_code == 404
+    assert client.get("/api/dashboard").json["receipts"] == []
+    assert client.get("/api/dashboard").json["months"] == []
+    assert client.get("/api/products").json["products"] == []
+    assert client.get("/api/prices").json["observations"] == []
+    assert client.get(f"/api/public/products/{public_product['slug']}").status_code == 404
+    with app.app_context():
+        assert db().execute("SELECT COUNT(*) AS count FROM items").fetchone()["count"] == 0
+    assert upload(client).status_code == 201
+
+
 def test_trip_split_respects_store_limit_and_quantities(client):
     first = upload(client, "yes")
     assert first.status_code == 201
