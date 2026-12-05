@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import QrCameraCapture from "./components/qr-camera-capture";
 
 type Receipt = { id: number; store: string; issued_at: string; total: string; approx_tax: string | null; shared: number; item_count: number };
@@ -53,6 +53,15 @@ export default function Home() {
   const [notice, setNotice] = useState("");
   const [selectedReceipt, setSelectedReceipt] = useState<number | null>(null);
   const [receiptDetail, setReceiptDetail] = useState<{ receipt: Receipt; items: Item[] } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const deletePending = useRef(false);
+  const modalRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const deleteActionRef = useRef<HTMLButtonElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const receiptOpener = useRef<HTMLElement | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [qrUrl, setQrUrl] = useState("");
   const [accessKey, setAccessKey] = useState("");
@@ -92,12 +101,27 @@ export default function Home() {
     if (tab === "prices") api<{ observations: Observation[] }>(`/prices?q=${encodeURIComponent(priceQuery)}`).then((data) => setObservations(data.observations)).catch((e) => setError(e.message));
   }, [tab, priceQuery]);
 
+  useEffect(() => {
+    if (confirmDelete) cancelRef.current?.focus();
+  }, [confirmDelete]);
+
+  useEffect(() => {
+    if (deleting) modalRef.current?.focus();
+    else if (confirmDelete) cancelRef.current?.focus();
+  }, [deleting]);
+
+  useEffect(() => {
+    if (selectedReceipt && !confirmDelete) modalRef.current?.querySelector<HTMLElement>(".close")?.focus();
+  }, [selectedReceipt]);
+
   const openReceipt = async (id: number) => {
+    receiptOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setError("");
     try {
       const detail = await api<{ receipt: Receipt; items: Item[] }>(`/receipts/${id}`);
       setReceiptDetail(detail);
       setSelectedReceipt(id);
+      setDeleteError("");
     } catch (e) { setError((e as Error).message); }
   };
 
@@ -143,21 +167,51 @@ export default function Home() {
     } catch (e) { setError((e as Error).message); }
   };
 
+  const cancelDelete = () => {
+    if (deletePending.current) return;
+    setConfirmDelete(false);
+    setDeleteError("");
+    requestAnimationFrame(() => deleteActionRef.current?.focus());
+  };
+
+  const closeReceipt = () => {
+    if (deletePending.current) return;
+    if (confirmDelete) { cancelDelete(); return; }
+    setSelectedReceipt(null);
+    setReceiptDetail(null);
+    requestAnimationFrame(() => receiptOpener.current?.focus());
+  };
+
+  const handleModalKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") { event.preventDefault(); closeReceipt(); return; }
+    if (event.key !== "Tab") return;
+    const controls = Array.from(modalRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled)') ?? []);
+    if (!controls.length) { event.preventDefault(); return; }
+    const first = controls[0], last = controls[controls.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  };
+
   const deleteReceipt = async (receipt: Receipt) => {
-    if (!window.confirm(`Excluir a nota de ${receipt.store} de ${dateLabel(receipt.issued_at)}? Os itens e preços compartilhados desta nota também serão removidos.`)) return;
-    setBusy(true); setError("");
+    if (deletePending.current) return;
+    deletePending.current = true;
+    setDeleting(true); setDeleteError("");
     try {
       await api<void>(`/receipts/${receipt.id}`, { method: "DELETE" });
       setSelectedReceipt(null);
       setReceiptDetail(null);
+      setConfirmDelete(false);
       setSelectedProducts([]);
       setQuantities({});
       setPlan(null);
       setPlanAttempted(false);
-      await refresh();
       setNotice("Nota excluída do seu histórico.");
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+      mainRef.current?.focus();
+      const results = await Promise.allSettled([refresh(), api<{ observations: Observation[] }>(`/prices?q=${encodeURIComponent(priceQuery)}`)]);
+      if (results[1].status === "fulfilled") setObservations(results[1].value.observations);
+      if (results.some((result) => result.status === "rejected")) setError("Nota excluída, mas não foi possível atualizar todos os dados. Recarregue a página.");
+    } catch (e) { setDeleteError(`Não foi possível excluir a nota: ${(e as Error).message} Tente novamente.`); }
+    finally { deletePending.current = false; setDeleting(false); }
   };
 
   const saveSettings = async (mode: typeof shareMode) => {
@@ -220,7 +274,7 @@ export default function Home() {
       <div className="sidebar-bottom"><div className="local-badge"><Icon name="shield" size={18}/><div><strong>Protótipo local</strong><span>Suas notas ficam neste computador.</span></div></div><div className="location">◉ &nbsp; Manaus, Amazonas</div></div>
     </aside>
 
-    <main className="main">
+    <main className="main" ref={mainRef} tabIndex={-1}>
       <div className="topbar"><div className="crumb">Inventra <span>/</span> {nav.find((item) => item.id === tab)?.label}</div><div className="top-actions"><span className="today">{new Date().toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" })}</span><div className="avatar">IN</div></div></div>
       {error && <div className="alert error" role="alert">{error}<button onClick={() => setError("")}>×</button></div>}
       {notice && <div className="alert success" role="status">{notice}<button onClick={() => setNotice("")}>×</button></div>}
@@ -242,7 +296,27 @@ export default function Home() {
 
       {tab === "settings" && <section className="narrow"><div className="eyebrow">SUAS PREFERÊNCIAS</div><h1 className="page-title">Você decide o que compartilha.</h1><p className="lead">Esta escolha vale somente para notas futuras. Você pode mudar a decisão em uma nota específica depois.</p><div className="panel settings-panel"><h3>Compartilhamento de preços</h3><p>Publicamos apenas produto, preço, supermercado e data aproximada. Nunca a nota completa ou os dados do consumidor.</p>{([ ["ask", "Perguntar em cada nota", "Escolha ao importar cada nova nota."], ["always", "Compartilhar notas futuras", "Ative expressamente e confira a escolha em cada importação."], ["never", "Não compartilhar notas futuras", "Mantenha seus preços somente no histórico privado."] ] as const).map(([mode, title, description]) => <button className={`setting-option ${shareMode === mode ? "selected" : ""}`} key={mode} onClick={() => saveSettings(mode)}><span className="radio"><i/></span><span><strong>{title}</strong><small>{description}</small></span></button>)}</div><div className="privacy-note"><Icon name="shield"/><p>Você pode retirar uma contribuição abrindo a nota no seu histórico. Páginas já armazenadas por buscadores podem demorar para desaparecer.</p></div></section>}
 
-      {selectedReceipt && receiptDetail && <div className="modal-backdrop" onClick={() => setSelectedReceipt(null)}><div className="modal" role="dialog" aria-modal="true" aria-label="Detalhes da nota" onClick={(e) => e.stopPropagation()}><button className="close" onClick={() => setSelectedReceipt(null)}>×</button><div className="eyebrow">NOTA FISCAL</div><h2>{receiptDetail.receipt.store}</h2><p>{dateLabel(receiptDetail.receipt.issued_at)} · {receiptDetail.items.length} itens</p><div className="modal-summary"><div><span>VALOR PAGO</span><strong>{currency(receiptDetail.receipt.total)}</strong></div><div><span>TRIBUTOS APROX.</span><strong>{currency(receiptDetail.receipt.approx_tax)}</strong></div></div><div className="modal-items">{receiptDetail.items.map((item, i) => <div key={i}><span>{item.name}<small>{item.quantity} {item.unit}</small></span><strong>{currency(item.amount)}</strong></div>)}</div><div className="modal-sharing"><div><strong>Preços públicos</strong><small>{receiptDetail.receipt.shared ? "Compartilhados sem seus dados pessoais" : "Somente no seu histórico"}</small></div><button className="button secondary" onClick={() => updateSharing(receiptDetail.receipt.id, !receiptDetail.receipt.shared)}>{receiptDetail.receipt.shared ? "Retirar contribuição" : "Compartilhar preços"}</button></div><button className="button danger modal-delete" disabled={busy} onClick={() => deleteReceipt(receiptDetail.receipt)}>Excluir nota</button></div></div>}
+      {selectedReceipt && receiptDetail && <div className="modal-backdrop" onClick={closeReceipt}>
+        <div className="modal" ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="receipt-dialog-title" aria-describedby={confirmDelete ? "delete-description" : undefined} onClick={(e) => e.stopPropagation()} onKeyDown={handleModalKeyDown}>
+          {confirmDelete ? <>
+            <div className="eyebrow">CONFIRMAR EXCLUSÃO</div>
+            <h2 id="receipt-dialog-title">Excluir nota de {receiptDetail.receipt.store}?</h2>
+            <p id="delete-description">{dateLabel(receiptDetail.receipt.issued_at)} · Nota #{receiptDetail.receipt.id}. A exclusão remove esta nota do seu histórico, seus itens, sua contribuição para os gastos e os preços compartilhados desta nota.</p>
+            {deleteError && <p className="delete-error" role="alert">{deleteError}</p>}
+            <div className="delete-actions">
+              <button ref={cancelRef} className="button secondary" disabled={deleting} onClick={cancelDelete}>Cancelar</button>
+              <button className="button danger" disabled={deleting} aria-busy={deleting} onClick={() => deleteReceipt(receiptDetail.receipt)}>{deleting ? "Excluindo nota..." : "Excluir nota"}</button>
+            </div>
+          </> : <>
+            <button className="close" aria-label="Fechar detalhes da nota" onClick={closeReceipt}>×</button>
+            <div className="eyebrow">NOTA FISCAL</div><h2 id="receipt-dialog-title">{receiptDetail.receipt.store}</h2><p>{dateLabel(receiptDetail.receipt.issued_at)} · Nota #{receiptDetail.receipt.id} · {receiptDetail.items.length} itens</p>
+            <div className="modal-summary"><div><span>VALOR PAGO</span><strong>{currency(receiptDetail.receipt.total)}</strong></div><div><span>TRIBUTOS APROX.</span><strong>{currency(receiptDetail.receipt.approx_tax)}</strong></div></div>
+            <div className="modal-items">{receiptDetail.items.map((item, i) => <div key={i}><span>{item.name}<small>{item.quantity} {item.unit}</small></span><strong>{currency(item.amount)}</strong></div>)}</div>
+            <div className="modal-sharing"><div><strong>Preços públicos</strong><small>{receiptDetail.receipt.shared ? "Compartilhados sem seus dados pessoais" : "Somente no seu histórico"}</small></div><button className="button secondary" onClick={() => updateSharing(receiptDetail.receipt.id, !receiptDetail.receipt.shared)}>{receiptDetail.receipt.shared ? "Retirar contribuição" : "Compartilhar preços"}</button></div>
+            <div className="modal-danger-zone"><button ref={deleteActionRef} className="button danger" disabled={busy} onClick={() => setConfirmDelete(true)}>Excluir nota</button></div>
+          </>}
+        </div>
+      </div>}
       {loading && <div className="loading">Carregando suas compras...</div>}
     </main>
   </div>;

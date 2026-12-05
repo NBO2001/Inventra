@@ -248,6 +248,28 @@ def test_delete_receipt_removes_items_shared_prices_and_allows_reimport(client):
     assert upload(client).status_code == 201
 
 
+def test_delete_receipt_keeps_other_receipt_and_shared_observations(client):
+    first_id = upload(client, "yes").json["id"]
+    with app.app_context():
+        connection = db()
+        second_id = connection.execute(
+            """INSERT INTO receipts (key_hash, store, issued_at, total, discount, shared)
+            VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
+            ("another-key", "Outro mercado", "2026-01-02", "8.00", "0", 1),
+        ).fetchone()["id"]
+        connection.execute(
+            """INSERT INTO items (receipt_id, name, product_key, quantity, unit, unit_price, amount)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+            (second_id, "Arroz", "ARROZ | UN", "1", "UN", "8.00", "8.00"),
+        )
+        connection.commit()
+
+    assert client.delete(f"/api/receipts/{first_id}").status_code == 204
+    assert client.get(f"/api/receipts/{second_id}").status_code == 200
+    assert [row["id"] for row in client.get("/api/dashboard").json["receipts"]] == [second_id]
+    assert [row["store"] for row in client.get("/api/prices").json["observations"]] == ["Outro mercado"]
+
+
 def test_trip_split_respects_store_limit_and_quantities(client):
     first = upload(client, "yes")
     assert first.status_code == 201
