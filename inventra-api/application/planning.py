@@ -5,12 +5,13 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from statistics import median
 
+from application.product_grouping import product_identity
 from infrastructure.database import db
 
 PRICE_MAX_AGE_DAYS = 30
 
 
-def optimize_trip(selected: list[dict], limit: int):
+def optimize_trip(selected: list[dict], limit: int, group_by_code: bool = False):
     """Exact search over store combinations; unpriced products remain unresolved."""
     from itertools import combinations
 
@@ -18,10 +19,11 @@ def optimize_trip(selected: list[dict], limit: int):
     if not wanted:
         return None
     cutoff = (date.today() - timedelta(days=PRICE_MAX_AGE_DAYS)).isoformat()
+    identity = product_identity(group_by_code)
     observations = (
         db()
         .execute(
-            """SELECT i.product_key, i.amount, i.quantity,
+            f"""SELECT {identity} AS product_key, i.amount, i.quantity,
         r.store, r.issued_at
         FROM items i JOIN receipts r ON r.id = i.receipt_id
         WHERE r.issued_at >= %s
@@ -83,12 +85,13 @@ def optimize_trip(selected: list[dict], limit: int):
     return best
 
 
-def _select_plan_items(keys: list[str], overrides: dict) -> list[dict]:
-    rows = db().execute("""SELECT * FROM (
-        SELECT DISTINCT ON (i.product_key) i.product_key, i.name, i.unit, i.quantity,
+def _select_plan_items(keys: list[str], overrides: dict, group_by_code: bool = False) -> list[dict]:
+    identity = product_identity(group_by_code)
+    rows = db().execute(f"""SELECT * FROM (
+        SELECT DISTINCT ON ({identity}) {identity} AS product_key, i.name, i.unit, i.quantity,
         r.issued_at AS last_seen FROM items i
         JOIN receipts r ON r.id = i.receipt_id
-        ORDER BY i.product_key, r.issued_at DESC, r.id DESC, i.id DESC
+        ORDER BY {identity}, r.issued_at DESC, r.id DESC, i.id DESC
         ) latest ORDER BY last_seen DESC""").fetchall()
     selected = []
     for row in rows:
@@ -106,10 +109,11 @@ def _select_plan_items(keys: list[str], overrides: dict) -> list[dict]:
     return selected
 
 
-def replenishment_suggestions() -> list[dict]:
-    rows = db().execute("""SELECT i.product_key, i.name, r.issued_at
+def replenishment_suggestions(group_by_code: bool = False) -> list[dict]:
+    identity = product_identity(group_by_code)
+    rows = db().execute(f"""SELECT {identity} AS product_key, i.name, r.issued_at
         FROM items i JOIN receipts r ON r.id = i.receipt_id
-        ORDER BY i.product_key, r.issued_at""").fetchall()
+        ORDER BY product_key, r.issued_at""").fetchall()
     history = defaultdict(lambda: {"name": "", "dates": set()})
     for row in rows:
         history[row["product_key"]]["name"] = row["name"]

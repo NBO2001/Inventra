@@ -287,6 +287,49 @@ def test_trip_split_respects_store_limit_and_quantities(client):
     )
 
 
+def test_code_grouping_deduplicates_list_and_compares_prices(client):
+    with app.app_context():
+        connection = db()
+        for index, (store, name, code, unit, price) in enumerate((
+            ("Mercado A", "Arroz Branco 1kg", "12345", "UN", "10.00"),
+            ("Mercado B", "Arroz Bco 1kg", "12345", "UN", "8.00"),
+            ("Mercado A", "Feijao", None, "UN", "6.00"),
+            ("Mercado B", "Feijao", None, "UN", "5.00"),
+            ("Mercado A", "Arroz a granel", "12345", "KG", "7.00"),
+        )):
+            receipt_id = connection.execute(
+                """INSERT INTO receipts
+                (key_hash, store, issued_at, total, discount, shared)
+                VALUES (%s, %s, %s, %s, '0', 0) RETURNING id""",
+                (f"group-test-{index}", store, date.today().isoformat(), price),
+            ).fetchone()["id"]
+            connection.execute(
+                """INSERT INTO items
+                (receipt_id, name, product_key, code, quantity, unit, unit_price, amount)
+                VALUES (%s, %s, %s, %s, '1', %s, %s, %s)""",
+                (receipt_id, name, f"{name.upper()} | {unit}", code, unit, price, price),
+            )
+        connection.commit()
+
+    original = client.get("/api/products").json["products"]
+    grouped = client.get("/api/products?group_by_code=1").json["products"]
+    assert len(original) == 4
+    assert len(grouped) == 3
+    rice = next(item for item in grouped if item["code"] == "12345" and item["unit"] == "UN")
+    assert rice["product_key"] == "CODE:12345 | UN"
+    assert next(item for item in grouped if item["name"] == "Feijao")["product_key"] == "FEIJAO | UN"
+
+    result = client.post("/api/plan", json={
+        "products": [rice["product_key"]], "group_by_code": True,
+        "max_stores": 1, "quantities": {rice["product_key"]: "2"},
+    })
+    assert result.status_code == 200
+    assert result.json["plan"]["coverage"] == 1
+    assert result.json["plan"]["count"] == 1
+    assert result.json["plan"]["total"] == "16.00"
+    assert "Mercado B" in result.json["plan"]["stores"]
+
+
 def test_public_product_pages_follow_sharing_choice(client):
     created = upload(client, "yes")
     products = client.get("/api/public/products").json["products"]
