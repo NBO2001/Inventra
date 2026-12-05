@@ -6,6 +6,7 @@ from hashlib import sha256
 
 from flask import Blueprint, jsonify, request
 
+from application.product_grouping import group_by_code_requested, product_identity
 from infrastructure.database import db
 
 bp = Blueprint("catalog", __name__)
@@ -91,10 +92,11 @@ def api_public_product(slug):
 
 @bp.route("/api/products")
 def api_products():
-    rows = db().execute("""SELECT * FROM (
-        SELECT DISTINCT ON (i.product_key) i.product_key, i.name, i.unit, i.quantity,
+    identity = product_identity(group_by_code_requested())
+    rows = db().execute(f"""SELECT * FROM (
+        SELECT DISTINCT ON ({identity}) {identity} AS product_key, i.name, i.code, i.unit, i.quantity,
         r.issued_at AS last_seen FROM items i
         JOIN receipts r ON r.id = i.receipt_id
-        ORDER BY i.product_key, r.issued_at DESC, r.id DESC, i.id DESC
+        ORDER BY {identity}, r.issued_at DESC, r.id DESC, i.id DESC
         ) latest ORDER BY last_seen DESC, name LIMIT 250""").fetchall()
     return jsonify(products=[dict(row) for row in rows])

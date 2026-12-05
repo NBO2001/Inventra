@@ -8,6 +8,7 @@ from application.planning import (
     optimize_trip,
     replenishment_suggestions,
 )
+from application.product_grouping import group_by_code_requested, product_identity
 from infrastructure.database import db
 
 bp = Blueprint("planning", __name__)
@@ -15,7 +16,7 @@ bp = Blueprint("planning", __name__)
 
 @bp.route("/api/replenishment")
 def api_replenishment():
-    return jsonify(suggestions=replenishment_suggestions())
+    return jsonify(suggestions=replenishment_suggestions(group_by_code_requested()))
 
 
 @bp.route("/api/replenishment/dismiss", methods=["POST"])
@@ -24,11 +25,15 @@ def api_dismiss_replenishment():
     key = payload.get("product_key")
     if not isinstance(key, str) or not key or len(key) > 250:
         return jsonify(error="Invalid product."), 400
+    group_by_code = payload.get("group_by_code", False)
+    if not isinstance(group_by_code, bool):
+        return jsonify(error="Invalid grouping option."), 400
+    identity = product_identity(group_by_code)
     row = (
         db()
         .execute(
-            """SELECT MAX(r.issued_at) AS last_bought
-        FROM items i JOIN receipts r ON r.id = i.receipt_id WHERE i.product_key = %s""",
+            f"""SELECT MAX(r.issued_at) AS last_bought
+        FROM items i JOIN receipts r ON r.id = i.receipt_id WHERE {identity} = %s""",
             (key,),
         )
         .fetchone()
@@ -63,12 +68,15 @@ def api_plan():
     overrides = payload.get("quantities", {})
     if not isinstance(overrides, dict):
         return jsonify(error="Invalid quantities."), 400
+    group_by_code = payload.get("group_by_code", False)
+    if not isinstance(group_by_code, bool):
+        return jsonify(error="Invalid grouping option."), 400
     try:
-        selected = _select_plan_items(keys, overrides)
+        selected = _select_plan_items(keys, overrides, group_by_code)
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
-    result = optimize_trip(selected, limit)
-    single = optimize_trip(selected, 1) if limit > 1 else result
+    result = optimize_trip(selected, limit, group_by_code)
+    single = optimize_trip(selected, 1, group_by_code) if limit > 1 else result
     if result:
         result["single_store_total"] = (
             str(single["total"])
