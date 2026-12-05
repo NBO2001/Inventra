@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { AppRouterCacheProvider } from "@mui/material-nextjs/v16-appRouter";
+import InventraThemeProvider from "./providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -8,5 +10,13 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="pt-BR"><body>{children}</body></html>;
+  return (
+    <html lang="pt-BR">
+      <body>
+        <AppRouterCacheProvider options={{ enableCssLayer: true }}>
+          <InventraThemeProvider>{children}</InventraThemeProvider>
+        </AppRouterCacheProvider>
+      </body>
+    </html>
+  );
 }
