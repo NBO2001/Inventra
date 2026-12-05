@@ -139,6 +139,32 @@ def api_receipt_detail(receipt_id):
     return jsonify(receipt=dict(receipt), items=combine_receipt_items(items))
 
 
+@bp.route("/api/receipts/<int:receipt_id>", methods=["DELETE"])
+def api_delete_receipt(receipt_id):
+    grouped_identity = product_identity(True)
+    affected_items = db().execute(
+        f"""SELECT i.product_key, {grouped_identity} AS grouped_key
+        FROM items i WHERE i.receipt_id = %s""", (receipt_id,)
+    ).fetchall()
+    affected_keys = list({
+        key for item in affected_items
+        for key in (item["product_key"], item["grouped_key"])
+    })
+    deleted = db().execute(
+        "DELETE FROM receipts WHERE id = %s RETURNING id", (receipt_id,)
+    ).fetchone()
+    if not deleted:
+        return jsonify(error="Receipt not found."), 404
+    db().execute(f"""DELETE FROM dismissed_suggestions d
+        WHERE d.product_key = ANY(%s)
+        AND NOT EXISTS (SELECT 1 FROM items i
+            WHERE i.product_key = d.product_key OR {grouped_identity} = d.product_key)""",
+        (affected_keys,),
+    )
+    db().commit()
+    return "", 204
+
+
 @bp.route("/api/receipts/<int:receipt_id>/sharing", methods=["POST"])
 def api_receipt_sharing(receipt_id):
     payload = request.get_json(silent=True) or {}

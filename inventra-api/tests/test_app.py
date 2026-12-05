@@ -253,6 +253,94 @@ def test_import_dashboard_duplicate_and_withdrawal(client):
     assert client.get("/api/dashboard").json["months"][0]["count"] == 1
 
 
+def test_delete_receipt_removes_items_shared_prices_and_allows_reimport(client):
+    created = upload(client, "yes")
+    assert created.status_code == 201
+    receipt_id = created.json["id"]
+    public_product = client.get("/api/public/products").json["products"][0]
+    assert client.get(f"/api/public/products/{public_product['slug']}").status_code == 200
+
+    deleted = client.delete(f"/api/receipts/{receipt_id}")
+    assert deleted.status_code == 204
+    assert client.get(f"/api/receipts/{receipt_id}").status_code == 404
+    assert client.delete(f"/api/receipts/{receipt_id}").status_code == 404
+    assert client.get("/api/dashboard").json["receipts"] == []
+    assert client.get("/api/dashboard").json["months"] == []
+    assert client.get("/api/products").json["products"] == []
+    assert client.get("/api/prices").json["observations"] == []
+    assert client.get(f"/api/public/products/{public_product['slug']}").status_code == 404
+    with app.app_context():
+        assert db().execute("SELECT COUNT(*) AS count FROM items").fetchone()["count"] == 0
+    assert upload(client).status_code == 201
+
+
+def test_delete_receipt_keeps_other_receipt_and_shared_observations(client):
+    first_id = upload(client, "yes").json["id"]
+    with app.app_context():
+        connection = db()
+        second_id = connection.execute(
+            """INSERT INTO receipts (key_hash, store, issued_at, total, discount, shared)
+            VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
+            ("another-key", "Outro mercado", "2026-01-02", "8.00", "0", 1),
+        ).fetchone()["id"]
+        connection.execute(
+            """INSERT INTO items (receipt_id, name, product_key, quantity, unit, unit_price, amount)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+            (second_id, "Arroz", "ARROZ | UN", "1", "UN", "8.00", "8.00"),
+        )
+        connection.commit()
+
+    assert client.delete(f"/api/receipts/{first_id}").status_code == 204
+    assert client.get(f"/api/receipts/{second_id}").status_code == 200
+    assert [row["id"] for row in client.get("/api/dashboard").json["receipts"]] == [second_id]
+    assert [row["store"] for row in client.get("/api/prices").json["observations"]] == ["Outro mercado"]
+
+
+def test_delete_receipt_scopes_dismissal_cleanup_to_raw_and_grouped_keys(client):
+    with app.app_context():
+        connection = db()
+        receipt_ids = []
+        for index, (name, code, unit) in enumerate((
+            ("Arroz", " 123 ", "un"),
+            ("Arroz branco", "123", "UN"),
+            ("Feijao", "456", "UN"),
+        )):
+            receipt_id = connection.execute(
+                """INSERT INTO receipts (key_hash, store, issued_at, total, discount)
+                VALUES (%s, 'Mercado', '2026-01-01', '8.00', '0') RETURNING id""",
+                (f"dismissal-{index}",),
+            ).fetchone()["id"]
+            receipt_ids.append(receipt_id)
+            connection.execute(
+                """INSERT INTO items (receipt_id, name, product_key, code, quantity, unit, unit_price, amount)
+                VALUES (%s, %s, %s, %s, '1', %s, '8.00', '8.00')""",
+                (receipt_id, name, f"{name.upper()} | UN", code, unit),
+            )
+        connection.commit()
+
+    for key, grouped in (("CODE:123 | UN", True), ("ARROZ | UN", False), ("CODE:456 | UN", True)):
+        assert client.post("/api/replenishment/dismiss", json={
+            "product_key": key, "group_by_code": grouped,
+        }).status_code == 200
+
+    # A pre-existing unrelated orphan must not be swept up by this deletion.
+    with app.app_context():
+        db().execute("INSERT INTO dismissed_suggestions VALUES ('UNRELATED | UN', '2026-01-01')")
+        db().commit()
+
+    def dismissed_keys():
+        with app.app_context():
+            return {row["product_key"] for row in db().execute("SELECT product_key FROM dismissed_suggestions")}
+
+    assert client.delete(f"/api/receipts/{receipt_ids[2]}").status_code == 204
+    assert dismissed_keys() == {"CODE:123 | UN", "ARROZ | UN", "UNRELATED | UN"}
+    # The grouped identity still exists under another receipt/name.
+    assert client.delete(f"/api/receipts/{receipt_ids[0]}").status_code == 204
+    assert dismissed_keys() == {"CODE:123 | UN", "UNRELATED | UN"}
+    assert client.delete(f"/api/receipts/{receipt_ids[1]}").status_code == 204
+    assert dismissed_keys() == {"UNRELATED | UN"}
+
+
 def test_trip_split_respects_store_limit_and_quantities(client):
     first = upload(client, "yes")
     assert first.status_code == 201
