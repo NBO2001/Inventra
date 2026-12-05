@@ -38,6 +38,8 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
     arrow: <><path d="M5 12h14m-6-6 6 6-6 6"/></>,
     plus: <><path d="M12 5v14M5 12h14"/></>,
     check: <path d="m5 12 4 4L19 6"/>,
+    more: <><circle cx="12" cy="5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="19" r="1" fill="currentColor"/></>,
+    trash: <><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></>,
     shield: <><path d="M12 2 4 5v6c0 5 3.3 8.3 8 11 4.7-2.7 8-6 8-11V5l-8-3Z"/><path d="m9 12 2 2 4-4"/></>,
     spark: <><path d="m12 2 2 7 7 3-7 2-2 8-2-8-7-2 7-3 2-7Z"/></>,
   };
@@ -318,17 +320,29 @@ function ReceiptList({ receipts, onOpen, onDelete }: { receipts: Receipt[]; onOp
 
 function ReceiptRow({ receipt, onOpen, onDelete }: { receipt: Receipt; onOpen: (id: number) => void; onDelete: (receipt: Receipt) => void }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 });
   const optionsRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const itemRef = useRef<HTMLButtonElement>(null);
+  const positionMenu = () => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setMenuPosition({ left: Math.max(8, Math.min(rect.right - 176, window.innerWidth - 184)), top: rect.bottom + 58 > window.innerHeight ? rect.top - 58 : rect.bottom + 4 });
+  };
   useEffect(() => {
     if (!optionsOpen) return;
-    itemRef.current?.focus();
+    itemRef.current?.focus({ preventScroll: true });
     const closeOutside = (event: PointerEvent) => {
       if (!optionsRef.current?.contains(event.target as Node)) setOptionsOpen(false);
     };
     document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
+    document.addEventListener("scroll", positionMenu, true);
+    window.addEventListener("resize", positionMenu);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("scroll", positionMenu, true);
+      window.removeEventListener("resize", positionMenu);
+    };
   }, [optionsOpen]);
   return <div className="receipt-list-row">
     <button className="receipt-row" onClick={() => onOpen(receipt.id)}>
@@ -341,9 +355,12 @@ function ReceiptRow({ receipt, onOpen, onDelete }: { receipt: Receipt; onOpen: (
     }} onKeyDown={(event) => {
       if (event.key === "Escape") { event.preventDefault(); setOptionsOpen(false); triggerRef.current?.focus(); }
     }}>
-      <button id={`receipt-options-${receipt.id}`} ref={triggerRef} className="receipt-more" aria-label={`Mais opções da nota #${receipt.id} de ${receipt.store}`} aria-expanded={optionsOpen} aria-controls={optionsOpen ? `receipt-actions-${receipt.id}` : undefined} onClick={() => setOptionsOpen(!optionsOpen)}>⋯</button>
-      {optionsOpen && <div className="receipt-actions" id={`receipt-actions-${receipt.id}`}>
-        <button ref={itemRef} onClick={() => { setOptionsOpen(false); onDelete(receipt); }}>Excluir nota</button>
+      <button id={`receipt-options-${receipt.id}`} ref={triggerRef} className="receipt-more" aria-label={`Mais opções da nota #${receipt.id} de ${receipt.store}`} aria-expanded={optionsOpen} aria-controls={optionsOpen ? `receipt-actions-${receipt.id}` : undefined} onClick={() => {
+        positionMenu();
+        setOptionsOpen(!optionsOpen);
+      }}><Icon name="more" size={16}/></button>
+      {optionsOpen && <div className="receipt-actions" style={menuPosition} id={`receipt-actions-${receipt.id}`}>
+        <button ref={itemRef} onClick={() => { setOptionsOpen(false); onDelete(receipt); }}><Icon name="trash" size={15}/>Excluir nota</button>
       </div>}
     </div>
   </div>;
