@@ -5,6 +5,7 @@ from hashlib import sha256
 from flask import Blueprint, current_app, jsonify, request
 
 from application.receipt_import import parse_receipt_source
+from application.product_grouping import product_identity
 from domain.receipt_helpers import product_key, public_receipt, summarize_months
 from domain.receipt_parser import ReceiptParseError
 from infrastructure.database import db
@@ -139,13 +140,26 @@ def api_receipt_detail(receipt_id):
 
 @bp.route("/api/receipts/<int:receipt_id>", methods=["DELETE"])
 def api_delete_receipt(receipt_id):
+    grouped_identity = product_identity(True)
+    affected_items = db().execute(
+        f"""SELECT i.product_key, {grouped_identity} AS grouped_key
+        FROM items i WHERE i.receipt_id = %s""", (receipt_id,)
+    ).fetchall()
+    affected_keys = list({
+        key for item in affected_items
+        for key in (item["product_key"], item["grouped_key"])
+    })
     deleted = db().execute(
         "DELETE FROM receipts WHERE id = %s RETURNING id", (receipt_id,)
     ).fetchone()
     if not deleted:
         return jsonify(error="Receipt not found."), 404
-    db().execute("""DELETE FROM dismissed_suggestions d
-        WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.product_key = d.product_key)""")
+    db().execute(f"""DELETE FROM dismissed_suggestions d
+        WHERE d.product_key = ANY(%s)
+        AND NOT EXISTS (SELECT 1 FROM items i
+            WHERE i.product_key = d.product_key OR {grouped_identity} = d.product_key)""",
+        (affected_keys,),
+    )
     db().commit()
     return "", 204
 

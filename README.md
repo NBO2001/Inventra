@@ -57,6 +57,17 @@ cd ../inventra-collector && uv run pytest -q
 cd ../inventra-web && npm run build
 ```
 
+For the receipt deletion / pending-plan browser regression, run from `inventra-web/`
+after the build:
+
+```bash
+npx playwright install chromium
+npm run test:plan-deletion
+```
+
+This starts and stops a local production server on port 3192 and uses synthetic
+API responses; it does not need the API or database running.
+
 ## Current limits
 
 This is a single-user local prototype. It is not ready for public deployment: account isolation, production security/privacy controls, item correction, category reports, and product/branch matching remain to be built. A QR link can import a SEFAZ-AM page; a 44-digit key alone may require the user to open the official page through CAPTCHA and upload the saved HTML. The existing Kafka collector is not yet connected to the Flask API. Price plans use observations from the last 30 days and exclude travel cost.
