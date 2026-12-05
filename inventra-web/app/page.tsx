@@ -53,13 +53,11 @@ export default function Home() {
   const [notice, setNotice] = useState("");
   const [selectedReceipt, setSelectedReceipt] = useState<number | null>(null);
   const [receiptDetail, setReceiptDetail] = useState<{ receipt: Receipt; items: Item[] } | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Receipt | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const deletePending = useRef(false);
   const modalRef = useRef<HTMLDivElement>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const deleteActionRef = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const receiptOpener = useRef<HTMLElement | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -102,16 +100,7 @@ export default function Home() {
   }, [tab, priceQuery]);
 
   useEffect(() => {
-    if (confirmDelete) cancelRef.current?.focus();
-  }, [confirmDelete]);
-
-  useEffect(() => {
-    if (deleting) modalRef.current?.focus();
-    else if (confirmDelete) cancelRef.current?.focus();
-  }, [deleting]);
-
-  useEffect(() => {
-    if (selectedReceipt && !confirmDelete) modalRef.current?.querySelector<HTMLElement>(".close")?.focus();
+    if (selectedReceipt) modalRef.current?.querySelector<HTMLElement>(".close")?.focus();
   }, [selectedReceipt]);
 
   const openReceipt = async (id: number) => {
@@ -169,14 +158,14 @@ export default function Home() {
 
   const cancelDelete = () => {
     if (deletePending.current) return;
-    setConfirmDelete(false);
+    const id = deleteTarget?.id;
+    setDeleteTarget(null);
     setDeleteError("");
-    requestAnimationFrame(() => deleteActionRef.current?.focus());
+    requestAnimationFrame(() => document.getElementById(`receipt-options-${id}`)?.focus());
   };
 
   const closeReceipt = () => {
     if (deletePending.current) return;
-    if (confirmDelete) { cancelDelete(); return; }
     setSelectedReceipt(null);
     setReceiptDetail(null);
     requestAnimationFrame(() => receiptOpener.current?.focus());
@@ -200,13 +189,13 @@ export default function Home() {
       await api<void>(`/receipts/${receipt.id}`, { method: "DELETE" });
       setSelectedReceipt(null);
       setReceiptDetail(null);
-      setConfirmDelete(false);
+      setDeleteTarget(null);
       setSelectedProducts([]);
       setQuantities({});
       setPlan(null);
       setPlanAttempted(false);
       setNotice("Nota excluída do seu histórico.");
-      mainRef.current?.focus();
+      requestAnimationFrame(() => mainRef.current?.focus());
       const results = await Promise.allSettled([refresh(), api<{ observations: Observation[] }>(`/prices?q=${encodeURIComponent(priceQuery)}`)]);
       if (results[1].status === "fulfilled") setObservations(results[1].value.observations);
       if (results.some((result) => result.status === "rejected")) setError("Nota excluída, mas não foi possível atualizar todos os dados. Recarregue a página.");
@@ -283,7 +272,7 @@ export default function Home() {
         <div className="hero"><div><div className="eyebrow light">SEU DINHEIRO, MAIS CLARO</div><h1>Entenda suas compras.<br/><em>Planeje a próxima.</em></h1><p>Cada nota vira uma visão melhor dos seus gastos e uma decisão mais inteligente para a próxima ida ao mercado.</p><button className="button white" onClick={() => setTab("import")}>Adicionar uma nota <Icon name="arrow" size={17}/></button></div><div className="hero-art"><div className="art-circle one"/><div className="art-circle two"/><div className="hero-card"><span>GASTOS DO MÊS</span><strong>{currency(dashboard.months[0]?.spend ?? 0)}</strong><small>em {dashboard.months[0] ? monthLabel(dashboard.months[0].month) : "suas compras"}</small><div className="hero-bars"><i/><i/><i/><i/><i/><i/><i/></div></div></div></div>
         <div className="section-heading"><div><div className="eyebrow">VISÃO GERAL</div><h2>Seu resumo</h2></div><span className="subtle">Todas as notas, todos os mercados</span></div>
         <div className="stat-grid"><div className="stat-card"><div className="stat-icon mint"><Icon name="cart"/></div><span>Gasto registrado</span><strong>{currency(totalSpend)}</strong><small>{dashboard.receipts.length} {dashboard.receipts.length === 1 ? "nota importada" : "notas importadas"}</small></div><div className="stat-card"><div className="stat-icon sand"><Icon name="receipt"/></div><span>Tributos aproximados</span><strong>{currency(totalTax)}</strong><small>Soma dos valores informados nas notas</small></div><div className="stat-card"><div className="stat-icon lavender"><Icon name="tag"/></div><span>Mercados visitados</span><strong>{new Set(dashboard.receipts.map((r) => r.store)).size}</strong><small>Em todo o seu histórico</small></div></div>
-        <div className="content-grid"><div className="panel"><div className="panel-head"><div><h3>Evolução mensal</h3><p>Gasto e tributos aproximados, somando todos os mercados</p></div></div>{dashboard.months.length ? <div className="month-list">{dashboard.months.map((month) => <div className="month-row" key={month.month}><div><strong>{monthLabel(month.month)}</strong><small>{month.count} {month.count === 1 ? "nota" : "notas"} · tributos em {month.tax_count}/{month.count}</small></div><div className="month-values"><strong>{currency(month.spend)}</strong><small>{currency(month.tax)} em tributos aprox.</small></div></div>)}</div> : <Empty title="Ainda não há compras" text="Adicione sua primeira nota para acompanhar seus gastos mês a mês." action={() => setTab("import")}/>}</div><div className="panel recent"><div className="panel-head"><div><h3>Notas recentes</h3><p>Seu histórico de compras</p></div></div>{dashboard.receipts.length ? dashboard.receipts.slice(0, 5).map((receipt) => <button className="receipt-row" key={receipt.id} onClick={() => openReceipt(receipt.id)}><div className="receipt-icon"><Icon name="receipt"/></div><div><strong>{receipt.store}</strong><small>{dateLabel(receipt.issued_at)} · {receipt.item_count} itens</small></div><b>{currency(receipt.total)}</b></button>) : <Empty title="Tudo começa com uma nota" text="Importe uma NFC-e para ver os detalhes aqui." action={() => setTab("import")}/>}</div></div>
+        <div className="content-grid"><div className="panel"><div className="panel-head"><div><h3>Evolução mensal</h3><p>Gasto e tributos aproximados, somando todos os mercados</p></div></div>{dashboard.months.length ? <div className="month-list">{dashboard.months.map((month) => <div className="month-row" key={month.month}><div><strong>{monthLabel(month.month)}</strong><small>{month.count} {month.count === 1 ? "nota" : "notas"} · tributos em {month.tax_count}/{month.count}</small></div><div className="month-values"><strong>{currency(month.spend)}</strong><small>{currency(month.tax)} em tributos aprox.</small></div></div>)}</div> : <Empty title="Ainda não há compras" text="Adicione sua primeira nota para acompanhar seus gastos mês a mês." action={() => setTab("import")}/>}</div><div className="panel recent"><div className="panel-head"><div><h3>Suas notas</h3><p>Seu histórico de compras</p></div></div>{dashboard.receipts.length ? <ReceiptList receipts={dashboard.receipts} onOpen={openReceipt} onDelete={(receipt) => { setDeleteError(""); setDeleteTarget(receipt); }}/> : <Empty title="Tudo começa com uma nota" text="Importe uma NFC-e para ver os detalhes aqui." action={() => setTab("import")}/>}</div></div>
       </section>}
 
       {tab === "import" && <section className="narrow"><div className="eyebrow">PASSO 01 · IMPORTAR</div><h1 className="page-title">Uma nota, muito mais clareza.</h1><p className="lead">Use o link do QR code da NFC-e ou envie a página HTML salva do portal da SEFAZ-AM. Confira os dados antes de guardar.</p><div className="panel form-panel"><h3>De onde vem sua nota?</h3><QrCameraCapture onDecoded={(url) => { setQrUrl(url); setFile(null); setPreview(null); setError(""); }}/><div className="form-grid"><label>Link do QR code <span>cole a URL da SEFAZ-AM</span><input type="url" value={qrUrl} onChange={(e) => { setQrUrl(e.target.value); setPreview(null); }} placeholder="https://sistemas.sefaz.am.gov.br/nfceweb/..." /></label><div className="or">OU</div><label className="file-drop"><Icon name="receipt" size={28}/><strong>{file ? file.name : "Escolher página HTML"}</strong><span>Arquivo salvo do portal da SEFAZ-AM · até 1 MB</span><input type="file" accept=".html,.htm,text/html" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); }}/></label></div><label className="key-label">Chave de acesso <span>opcional: confere se a nota é a correta</span><input value={accessKey} onChange={(e) => setAccessKey(e.target.value)} inputMode="numeric" maxLength={54} placeholder="44 dígitos"/></label><p className="help">A consulta pela chave no portal pode pedir CAPTCHA. Nesse caso, abra a nota na SEFAZ-AM, salve a página HTML e envie o arquivo acima.</p><button className="button primary" disabled={busy || (!file && !qrUrl.trim())} onClick={previewImport}>{busy ? "Lendo nota..." : "Conferir nota"}<Icon name="arrow" size={17}/></button></div>
@@ -297,29 +286,92 @@ export default function Home() {
       {tab === "settings" && <section className="narrow"><div className="eyebrow">SUAS PREFERÊNCIAS</div><h1 className="page-title">Você decide o que compartilha.</h1><p className="lead">Esta escolha vale somente para notas futuras. Você pode mudar a decisão em uma nota específica depois.</p><div className="panel settings-panel"><h3>Compartilhamento de preços</h3><p>Publicamos apenas produto, preço, supermercado e data aproximada. Nunca a nota completa ou os dados do consumidor.</p>{([ ["ask", "Perguntar em cada nota", "Escolha ao importar cada nova nota."], ["always", "Compartilhar notas futuras", "Ative expressamente e confira a escolha em cada importação."], ["never", "Não compartilhar notas futuras", "Mantenha seus preços somente no histórico privado."] ] as const).map(([mode, title, description]) => <button className={`setting-option ${shareMode === mode ? "selected" : ""}`} key={mode} onClick={() => saveSettings(mode)}><span className="radio"><i/></span><span><strong>{title}</strong><small>{description}</small></span></button>)}</div><div className="privacy-note"><Icon name="shield"/><p>Você pode retirar uma contribuição abrindo a nota no seu histórico. Páginas já armazenadas por buscadores podem demorar para desaparecer.</p></div></section>}
 
       {selectedReceipt && receiptDetail && <div className="modal-backdrop" onClick={closeReceipt}>
-        <div className="modal" ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="receipt-dialog-title" aria-describedby={confirmDelete ? "delete-description" : undefined} onClick={(e) => e.stopPropagation()} onKeyDown={handleModalKeyDown}>
-          {confirmDelete ? <>
-            <div className="eyebrow">CONFIRMAR EXCLUSÃO</div>
-            <h2 id="receipt-dialog-title">Excluir nota de {receiptDetail.receipt.store}?</h2>
-            <p id="delete-description">{dateLabel(receiptDetail.receipt.issued_at)} · Nota #{receiptDetail.receipt.id}. A exclusão remove esta nota do seu histórico, seus itens, sua contribuição para os gastos e os preços compartilhados desta nota.</p>
-            {deleteError && <p className="delete-error" role="alert">{deleteError}</p>}
-            <div className="delete-actions">
-              <button ref={cancelRef} className="button secondary" disabled={deleting} onClick={cancelDelete}>Cancelar</button>
-              <button className="button danger" disabled={deleting} aria-busy={deleting} onClick={() => deleteReceipt(receiptDetail.receipt)}>{deleting ? "Excluindo nota..." : "Excluir nota"}</button>
-            </div>
-          </> : <>
+        <div className="modal" ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="receipt-dialog-title" onClick={(e) => e.stopPropagation()} onKeyDown={handleModalKeyDown}>
             <button className="close" aria-label="Fechar detalhes da nota" onClick={closeReceipt}>×</button>
             <div className="eyebrow">NOTA FISCAL</div><h2 id="receipt-dialog-title">{receiptDetail.receipt.store}</h2><p>{dateLabel(receiptDetail.receipt.issued_at)} · Nota #{receiptDetail.receipt.id} · {receiptDetail.items.length} itens</p>
             <div className="modal-summary"><div><span>VALOR PAGO</span><strong>{currency(receiptDetail.receipt.total)}</strong></div><div><span>TRIBUTOS APROX.</span><strong>{currency(receiptDetail.receipt.approx_tax)}</strong></div></div>
             <div className="modal-items">{receiptDetail.items.map((item, i) => <div key={i}><span>{item.name}<small>{item.quantity} {item.unit}</small></span><strong>{currency(item.amount)}</strong></div>)}</div>
             <div className="modal-sharing"><div><strong>Preços públicos</strong><small>{receiptDetail.receipt.shared ? "Compartilhados sem seus dados pessoais" : "Somente no seu histórico"}</small></div><button className="button secondary" onClick={() => updateSharing(receiptDetail.receipt.id, !receiptDetail.receipt.shared)}>{receiptDetail.receipt.shared ? "Retirar contribuição" : "Compartilhar preços"}</button></div>
-            <div className="modal-danger-zone"><button ref={deleteActionRef} className="button danger" disabled={busy} onClick={() => setConfirmDelete(true)}>Excluir nota</button></div>
-          </>}
         </div>
       </div>}
+      {deleteTarget && <DeleteReceiptDialog receipt={deleteTarget} deleting={deleting} error={deleteError} onCancel={cancelDelete} onConfirm={() => deleteReceipt(deleteTarget)}/>}
       {loading && <div className="loading">Carregando suas compras...</div>}
     </main>
   </div>;
+}
+
+function ReceiptList({ receipts, onOpen, onDelete }: { receipts: Receipt[]; onOpen: (id: number) => void; onDelete: (receipt: Receipt) => void }) {
+  return <div className="receipt-list" role="region" aria-label="Todas as notas importadas" tabIndex={0}>
+    {receipts.map((receipt) => <ReceiptRow key={receipt.id} receipt={receipt} onOpen={onOpen} onDelete={onDelete}/>)}
+  </div>;
+}
+
+function ReceiptRow({ receipt, onOpen, onDelete }: { receipt: Receipt; onOpen: (id: number) => void; onDelete: (receipt: Receipt) => void }) {
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const optionsRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const itemRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!optionsOpen) return;
+    itemRef.current?.focus();
+    const closeOutside = (event: PointerEvent) => {
+      if (!optionsRef.current?.contains(event.target as Node)) setOptionsOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [optionsOpen]);
+  return <div className="receipt-list-row">
+    <button className="receipt-row" onClick={() => onOpen(receipt.id)}>
+      <div className="receipt-icon"><Icon name="receipt"/></div>
+      <div><strong>{receipt.store}</strong><small>{dateLabel(receipt.issued_at)} · Nota #{receipt.id} · {receipt.item_count} itens</small></div>
+      <b>{currency(receipt.total)}</b>
+    </button>
+    <div className="receipt-options" ref={optionsRef} onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOptionsOpen(false);
+    }} onKeyDown={(event) => {
+      if (event.key === "Escape") { event.preventDefault(); setOptionsOpen(false); triggerRef.current?.focus(); }
+    }}>
+      <button id={`receipt-options-${receipt.id}`} ref={triggerRef} className="receipt-more" aria-label={`Mais opções da nota #${receipt.id} de ${receipt.store}`} aria-expanded={optionsOpen} aria-controls={optionsOpen ? `receipt-actions-${receipt.id}` : undefined} onClick={() => setOptionsOpen(!optionsOpen)}>⋯</button>
+      {optionsOpen && <div className="receipt-actions" id={`receipt-actions-${receipt.id}`}>
+        <button ref={itemRef} onClick={() => { setOptionsOpen(false); onDelete(receipt); }}>Excluir nota</button>
+      </div>}
+    </div>
+  </div>;
+}
+
+function DeleteReceiptDialog({ receipt, deleting, error, onCancel, onConfirm }: { receipt: Receipt; deleting: boolean; error: string; onCancel: () => void; onConfirm: () => void }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current!;
+    dialog.showModal();
+    cancelRef.current?.focus();
+    return () => {
+      dialog.close();
+    };
+  }, [receipt.id]);
+  useEffect(() => {
+    if (deleting) dialogRef.current?.focus();
+    else cancelRef.current?.focus();
+  }, [deleting]);
+  return <dialog ref={dialogRef} className="delete-dialog" tabIndex={-1} aria-labelledby="delete-title" aria-describedby="delete-description" onCancel={(event) => { event.preventDefault(); if (!deleting) onCancel(); }} onKeyDown={(event) => {
+    if (event.key !== "Tab") return;
+    const buttons = Array.from(dialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+    if (!buttons.length) { event.preventDefault(); return; }
+    const first = buttons[0], last = buttons[buttons.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  }}>
+    <div className="eyebrow">CONFIRMAR EXCLUSÃO</div>
+    <h2 id="delete-title">Excluir nota de {receipt.store}?</h2>
+    <p id="delete-description">{dateLabel(receipt.issued_at)} · Nota #{receipt.id}. A exclusão remove esta nota do seu histórico, sua contribuição para os gastos, seus itens e os preços compartilhados desta nota. Esta ação não pode ser desfeita.</p>
+    {error && <p className="delete-error" role="alert">{error}</p>}
+    <p role="status">{deleting ? "Excluindo nota..." : ""}</p>
+    <div className="delete-actions">
+      <button ref={cancelRef} className="button secondary" disabled={deleting} onClick={onCancel}>Cancelar</button>
+      <button className="button danger" disabled={deleting} aria-busy={deleting} onClick={onConfirm}>{deleting ? "Excluindo nota..." : "Confirmar exclusão"}</button>
+    </div>
+  </dialog>;
 }
 
 function Empty({ title, text, action }: { title: string; text: string; action: () => void }) {
