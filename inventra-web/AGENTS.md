@@ -12,6 +12,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 - Use the Inventra theme in `app/theme.ts` and MUI `sx` for migrated UI. MUI v9 removed shorthand system props such as `alignItems` from Stack; put them in `sx`.
 - The App Router adapter enables MUI's CSS layer. Unlayered legacy global selectors win over that layer, so keep raw-control resets scoped away from MUI controls. Delete a legacy selector only after checking its other feature consumers.
+- Keep `.MuiInputBase-input` out of global box-sizing and font shorthand resets: outlined inputs need MUI's content-box sizing for their height and floating labels. Import browser checks assert a 44px minimum input height.
 - Receipt menus mount confirmation only after the menu exit transition, so menu focus restoration cannot steal focus from Cancel. Dialogs use MUI's focus containment. Queue restoration in `use-receipt-focus.ts`, then flush from `receipt-overlays.tsx` in a passive effect after both overlays are gone; focusing during the close/mutation handler can race trap cleanup.
 - Browser checks: build first, then run `test:receipts`, `test:workspace`, and `test:plan-deletion`. `RECEIPT_SCREENSHOTS=1 npm run test:receipts` saves synthetic-data screenshots under `.next/`. Phone receipt checks emulate touch as well as a narrow viewport.
 

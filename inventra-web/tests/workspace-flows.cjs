@@ -34,6 +34,7 @@ test('workspace hooks preserve import, privacy, grouping, planning and deletion 
         const item = { name: 'Arroz', code: '123', quantity: '1', unit: 'UN', unit_price: '20.00', amount: '20.00' };
         let imported = false, deleted = false, deleteAttempts = 0, previewAttempts = 0, qrAttempts = 0, mode = 'ask';
         const requests = [];
+        let pendingPreview, pendingQr, importAttempts = 0;
         await page.route('**/api/**', async route => {
           const request = route.request();
           const url = new URL(request.url());
@@ -43,13 +44,16 @@ test('workspace hooks preserve import, privacy, grouping, planning and deletion 
             qrAttempts++;
             if (qrAttempts === 1) return route.fulfill({ status: 502, body: 'API offline' });
             if (qrAttempts === 2) return route.fulfill({ status: 400, json: { error: 'QR de teste inválido', reason: 'not_found', id: 'debug-test' } });
-            return route.fulfill({ json: { url: 'https://sistemas.sefaz.am.gov.br/nfceweb/teste' } });
+            pendingQr = route;
+            return;
           }
           if (endpoint === '/api/receipts/preview') {
             if (++previewAttempts === 1) return route.fulfill({ status: 400, json: { error: 'Arquivo inválido de teste' } });
-            return route.fulfill({ json: { receipt: { ...receipt, discount: '0', items: [item] } } });
+            pendingPreview = route;
+            return;
           }
           if (endpoint === '/api/receipts' && request.method() === 'POST') {
+            if (++importAttempts === 1) return route.fulfill({ status: 500, json: { error: 'Falha ao salvar de teste' } });
             imported = true;
             return route.fulfill({ json: { id: receipt.id } });
           }
@@ -97,22 +101,55 @@ test('workspace hooks preserve import, privacy, grouping, planning and deletion 
           await page.getByText('Não foi possível acessar a API local.', { exact: false }).waitFor();
           await camera.setInputFiles(image);
           await page.getByText('Imagem de diagnóstico salva: debug-test').waitFor();
+          const decoding = page.waitForRequest('**/api/qr/decode');
           await camera.setInputFiles(image);
+          await decoding;
+          await page.getByRole('status').filter({ hasText: 'Lendo QR code...' }).waitFor();
+          assert(await page.getByRole('button', { name: 'Lendo QR code...' }).isDisabled());
+          await pendingQr.fulfill({ json: { url: 'https://sistemas.sefaz.am.gov.br/nfceweb/teste' } });
           await page.waitForFunction(() => document.querySelector('input[type=url]').value.endsWith('/teste'));
+          for (const name of ['Link do QR code', 'Chave de acesso']) {
+            const input = page.getByLabel(name, { exact: true });
+            assert((await input.boundingBox()).height >= 44, `${name} remains comfortably tappable`);
+          }
+          await page.getByLabel('Chave de acesso', { exact: true }).fill('1234 5678');
+          assert.equal(await page.getByLabel('Chave de acesso', { exact: true }).getAttribute('maxlength'), '54');
+          assert.equal(await camera.getAttribute('accept'), 'image/*');
+          for (const name of ['Escanear QR com a câmera', 'Escolher página HTML']) {
+            const button = page.getByRole('button', { name, exact: true });
+            await page.waitForFunction(() => !document.querySelector('input[capture=environment]').disabled);
+            const chooser = page.waitForEvent('filechooser');
+            await button.press('Enter');
+            const input = (await chooser).element();
+            assert.equal(await input.getAttribute('type'), 'file');
+            assert((await button.boundingBox()).height >= 44);
+          }
           await page.locator('input[type=url]').fill('');
           await page.locator('input[type=file][accept*=html]').setInputFiles(path.resolve(__dirname, '../../inventra-collector/mock-pages/page-mock.html'));
           await page.getByRole('button', { name: 'Conferir nota' }).click();
           await page.getByRole('alert').filter({ hasText: 'Arquivo inválido de teste' }).waitFor();
+          const previewing = page.waitForRequest('**/api/receipts/preview');
           await page.getByRole('button', { name: 'Conferir nota' }).click();
+          await previewing;
+          await page.getByRole('status').filter({ hasText: 'Processando nota...' }).waitFor();
+          assert(await page.getByRole('button', { name: 'Lendo nota...' }).isDisabled());
+          await pendingPreview.fulfill({ json: { receipt: { ...receipt, discount: '0', items: [item] } } });
           await page.getByRole('button', { name: 'Salvar no meu histórico' }).waitFor();
-          assert(await page.locator('.sharing-choice input').isChecked());
+          assert(await page.getByRole('switch', { name: 'Contribuir com preços para Manaus?' }).isChecked());
+          assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+          if (process.env.IMPORT_SCREENSHOTS) await page.screenshot({ path: path.resolve(__dirname, `../.next/import-${viewport.width}.png`), fullPage: true });
           // A per-receipt privacy choice overrides the future-receipt default.
-          await page.locator('.sharing-choice .toggle').click();
-          assert.equal(await page.locator('.sharing-choice input').isChecked(), false);
+          await page.getByRole('switch', { name: 'Contribuir com preços para Manaus?' }).click();
+          assert.equal(await page.getByRole('switch', { name: 'Contribuir com preços para Manaus?' }).isChecked(), false);
+          await page.getByRole('button', { name: 'Salvar no meu histórico' }).click();
+          await page.getByRole('alert').filter({ hasText: 'Falha ao salvar de teste' }).waitFor();
+          assert.equal(await page.getByRole('switch', { name: 'Contribuir com preços para Manaus?' }).isChecked(), false);
           await page.getByRole('button', { name: 'Salvar no meu histórico' }).click();
           await page.getByRole('dialog', { name: 'Mercado teste' }).waitFor();
           const saved = requests.find(r => r.endpoint === '/api/receipts' && r.method === 'POST');
           assert.match(saved.body, /name="receipt_html"/);
+          assert(saved.body.includes('1234 5678'));
+          assert(saved.body.includes('page-mock.html'));
           assert.match(saved.body, /name="share"\r\n\r\nno/);
           await page.getByRole('button', { name: 'Compartilhar preços', exact: true }).click();
           await page.getByRole('button', { name: 'Retirar contribuição' }).waitFor();

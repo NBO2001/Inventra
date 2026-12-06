@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { Alert, Box, Button, LinearProgress, Typography } from "@mui/material";
 import { inventraApi } from "../../lib/api";
 
 type Props = {
@@ -8,6 +9,7 @@ type Props = {
 };
 
 export default function QrCameraCapture({ onDecoded }: Props) {
+  const cameraRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [debugId, setDebugId] = useState("");
@@ -46,32 +48,49 @@ export default function QrCameraCapture({ onDecoded }: Props) {
   };
 
   return (
-    <div className="camera-capture">
-      <label className={`camera-button ${busy ? "busy" : ""}`}>
-        <span className="camera-icon" aria-hidden="true">
-          ▣
-        </span>
-        <span>{busy ? "Lendo QR code..." : "Escanear QR com a câmera"}</span>
-        <input
-          type="file"
-          accept="image/*"
-          capture="environment"
-          onChange={handleImage}
-          disabled={busy}
-        />
-      </label>
-      <p>
+    <Box sx={{ mb: 2.5 }}>
+      <Button
+        variant="contained"
+        fullWidth
+        disabled={busy}
+        onClick={() => cameraRef.current?.click()}
+        aria-describedby="camera-help"
+        sx={{ minHeight: 54 }}
+      >
+        {busy ? "Lendo QR code..." : "Escanear QR com a câmera"}
+      </Button>
+      <input
+        ref={cameraRef}
+        hidden
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleImage}
+        disabled={busy}
+      />
+      {busy && (
+        <Box role="status" sx={{ mt: 1 }}>
+          <Typography sx={{ fontSize: 12 }}>Lendo QR code...</Typography>
+          <LinearProgress aria-label="Lendo QR code" />
+        </Box>
+      )}
+      <Typography
+        id="camera-help"
+        sx={{ mt: 1, fontSize: 12, color: "text.secondary", lineHeight: 1.6 }}
+      >
         Fotografe o QR code de perto. A foto é enviada à API local para leitura.
         Fotos com falha são salvas para diagnóstico.
-      </p>
+      </Typography>
       {error && (
-        <p className="camera-error" role="alert">
+        <Alert severity="error" sx={{ mt: 1 }}>
           {error}
-        </p>
+          {debugId && (
+            <Typography sx={{ fontSize: 12, mt: 0.5 }}>
+              Imagem de diagnóstico salva: {debugId}
+            </Typography>
+          )}
+        </Alert>
       )}
-      {debugId && (
-        <p className="camera-error">Imagem de diagnóstico salva: {debugId}</p>
-      )}
-    </div>
+    </Box>
   );
 }

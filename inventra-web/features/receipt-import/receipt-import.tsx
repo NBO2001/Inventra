@@ -1,8 +1,18 @@
+import { useRef } from "react";
+import {
+  Box,
+  Button,
+  LinearProgress,
+  Paper,
+  TextField,
+  Typography,
+} from "@mui/material";
 import Icon from "../../components/icon";
 import ImportPreview from "./import-preview";
 import type { useReceiptImport } from "../workspace/use-receipt-import";
 import type { useCatalog } from "../workspace/use-catalog";
 import QrCameraCapture from "./qr-camera-capture";
+
 type Props = {
   importer: ReturnType<typeof useReceiptImport>;
   share: ReturnType<typeof useCatalog>["share"];
@@ -16,6 +26,7 @@ export default function ReceiptImport({
   setShare,
   clearError,
 }: Props) {
+  const uploadRef = useRef<HTMLInputElement>(null);
   const {
     file,
     setFile,
@@ -29,16 +40,46 @@ export default function ReceiptImport({
     previewImport,
     saveImport,
   } = importer;
+
   return (
-    <section className="narrow">
-      <div className="eyebrow">PASSO 01 · IMPORTAR</div>
-      <h1 className="page-title">Uma nota, muito mais clareza.</h1>
-      <p className="lead">
+    <Box component="section" className="narrow">
+      <Typography
+        sx={{
+          color: "primary.main",
+          fontSize: 10,
+          fontWeight: 800,
+          letterSpacing: ".18em",
+          mb: 1.25,
+        }}
+      >
+        PASSO 01 · IMPORTAR
+      </Typography>
+      <Typography
+        component="h1"
+        variant="h3"
+        sx={{ fontSize: "clamp(28px,3vw,39px)", mb: 1 }}
+      >
+        Uma nota, muito mais clareza.
+      </Typography>
+      <Typography
+        sx={{
+          fontSize: 13,
+          color: "text.secondary",
+          lineHeight: 1.7,
+          maxWidth: 650,
+          mb: 3,
+        }}
+      >
         Use o link do QR code da NFC-e ou envie a página HTML salva do portal da
         SEFAZ-AM. Confira os dados antes de guardar.
-      </p>
-      <div className="panel form-panel">
-        <h3>De onde vem sua nota?</h3>
+      </Typography>
+      <Paper
+        variant="outlined"
+        sx={{ p: { xs: 2, sm: 3.5 }, borderRadius: "15px" }}
+      >
+        <Typography component="h2" variant="h6" sx={{ fontSize: 16, mb: 2.75 }}>
+          De onde vem sua nota?
+        </Typography>
         <QrCameraCapture
           onDecoded={(url) => {
             setQrUrl(url);
@@ -47,57 +88,109 @@ export default function ReceiptImport({
             clearError();
           }}
         />
-        <div className="form-grid">
-          <label>
-            Link do QR code <span>cole a URL da SEFAZ-AM</span>
-            <input
-              type="url"
-              value={qrUrl}
-              onChange={(e) => {
-                setQrUrl(e.target.value);
-                setPreview(null);
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: {
+              xs: "minmax(0,1fr)",
+              sm: "minmax(0,1fr) auto minmax(0,1fr)",
+            },
+            alignItems: "center",
+            gap: 2,
+          }}
+        >
+          <TextField
+            id="receipt-qr-url"
+            label="Link do QR code"
+            helperText="cole a URL da SEFAZ-AM"
+            type="url"
+            fullWidth
+            value={qrUrl}
+            onChange={(e) => {
+              setQrUrl(e.target.value);
+              setPreview(null);
+            }}
+            placeholder="https://sistemas.sefaz.am.gov.br/nfceweb/..."
+          />
+          <Typography
+            sx={{
+              textAlign: "center",
+              fontSize: 10,
+              color: "text.secondary",
+              fontWeight: 800,
+            }}
+          >
+            OU
+          </Typography>
+          <Box sx={{ minWidth: 0 }}>
+            <Button
+              variant="outlined"
+              fullWidth
+              onClick={() => uploadRef.current?.click()}
+              aria-describedby="receipt-html-help"
+              startIcon={<Icon name="receipt" size={22} />}
+              sx={{
+                minHeight: 56,
+                borderStyle: "dashed",
+                overflowWrap: "anywhere",
               }}
-              placeholder="https://sistemas.sefaz.am.gov.br/nfceweb/..."
-            />
-          </label>
-          <div className="or">OU</div>
-          <label className="file-drop">
-            <Icon name="receipt" size={28} />
-            <strong>{file ? file.name : "Escolher página HTML"}</strong>
-            <span>Arquivo salvo do portal da SEFAZ-AM · até 1 MB</span>
+            >
+              {file ? file.name : "Escolher página HTML"}
+            </Button>
             <input
+              ref={uploadRef}
+              hidden
               type="file"
               accept=".html,.htm,text/html"
               onChange={(e) => {
-                setFile(e.target.files?.[0] ?? null);
-                setPreview(null);
+                if (e.target.files?.[0]) {
+                  setFile(e.target.files[0]);
+                  setPreview(null);
+                }
+                e.target.value = "";
               }}
             />
-          </label>
-        </div>
-        <label className="key-label">
-          Chave de acesso <span>opcional: confere se a nota é a correta</span>
-          <input
-            value={accessKey}
-            onChange={(e) => setAccessKey(e.target.value)}
-            inputMode="numeric"
-            maxLength={54}
-            placeholder="44 dígitos"
-          />
-        </label>
-        <p className="help">
+            <Typography
+              id="receipt-html-help"
+              sx={{ fontSize: 12, color: "text.secondary", mt: 1 }}
+            >
+              Arquivo salvo do portal da SEFAZ-AM · até 1 MB
+            </Typography>
+          </Box>
+        </Box>
+        <TextField
+          id="receipt-access-key"
+          label="Chave de acesso"
+          helperText="opcional: confere se a nota é a correta"
+          fullWidth
+          value={accessKey}
+          onChange={(e) => setAccessKey(e.target.value)}
+          slotProps={{ htmlInput: { inputMode: "numeric", maxLength: 54 } }}
+          placeholder="44 dígitos"
+          sx={{ mt: 3 }}
+        />
+        <Typography
+          sx={{ fontSize: 12, color: "text.secondary", lineHeight: 1.6, my: 2 }}
+        >
           A consulta pela chave no portal pode pedir CAPTCHA. Nesse caso, abra a
           nota na SEFAZ-AM, salve a página HTML e envie o arquivo acima.
-        </p>
-        <button
-          className="button primary"
+        </Typography>
+        <Button
+          variant="contained"
           disabled={busy || (!file && !qrUrl.trim())}
           onClick={previewImport}
+          endIcon={<Icon name="arrow" size={17} />}
+          sx={{ minHeight: 44 }}
         >
           {busy ? "Lendo nota..." : "Conferir nota"}
-          <Icon name="arrow" size={17} />
-        </button>
-      </div>
+        </Button>
+      </Paper>
+      {busy && (
+        <Box role="status" sx={{ mt: 2 }}>
+          <Typography sx={{ fontSize: 13 }}>Processando nota...</Typography>
+          <LinearProgress aria-label="Processando nota" />
+        </Box>
+      )}
       {preview && (
         <ImportPreview
           preview={preview}
@@ -107,6 +200,6 @@ export default function ReceiptImport({
           saveImport={saveImport}
         />
       )}
-    </section>
+    </Box>
   );
 }
