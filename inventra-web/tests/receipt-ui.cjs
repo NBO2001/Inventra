@@ -30,11 +30,16 @@ test('receipt components retain long-list access, focus, cancellation and progre
         let rows = Array.from({ length: 18 }, (_, i) => ({
           id: 18 - i, store: `Mercado ${18 - i}`, issued_at: '2026-12-01', total: '20', approx_tax: '1', shared: 1, item_count: 1,
         }));
-        let pendingDelete, deleteAttempts = 0;
+        let pendingDelete, deleteAttempts = 0, sharingAttempts = 0;
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
         await page.route('**/api/**', async route => {
           const endpoint = new URL(route.request().url()).pathname;
+          if (endpoint === '/api/receipts/1/sharing') {
+            if (++sharingAttempts === 1) return route.fulfill({ status: 500, json: { error: 'Falha simulada ao retirar a contribuição. Verifique a conexão com a API local e tente novamente.' } });
+            rows.at(-1).shared = Number(route.request().postDataJSON().shared);
+            return route.fulfill({ status: 204 });
+          }
           if (route.request().method() === 'DELETE') {
             deleteAttempts++;
             pendingDelete = route;
@@ -46,7 +51,7 @@ test('receipt components retain long-list access, focus, cancellation and progre
             '/api/products': { products: [] },
             '/api/replenishment': { suggestions: [] },
             '/api/prices': { observations: [] },
-            '/api/receipts/1': { receipt: rows.at(-1), items: [{ name: 'Arroz', quantity: '1', unit: 'UN', unit_price: '20', amount: '20' }] },
+            '/api/receipts/1': { receipt: rows.at(-1), items: Array.from({ length: 15 }, (_, i) => ({ name: `Arroz ${i + 1}`, quantity: '1', unit: 'UN', unit_price: '20', amount: '20' })) },
           };
           assert(endpoint in data, `Unexpected endpoint ${endpoint}`);
           return route.fulfill({ json: data[endpoint] });
@@ -73,6 +78,40 @@ test('receipt components retain long-list access, focus, cancellation and progre
           assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Retirar contribuição');
           await page.keyboard.press('Tab');
           assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Fechar detalhes da nota');
+          // Long details on a narrow phone must expose sharing feedback in
+          // the dialog's accessibility tree and reserve space beside retry.
+          const withdraw = detail.getByRole('button', { name: 'Retirar contribuição', exact: true });
+          await withdraw.click();
+          const sharingError = detail.getByRole('alert').filter({ hasText: 'Falha simulada ao retirar' });
+          await sharingError.waitFor();
+          assert.equal(await page.getByRole('alert').count(), 1);
+          await withdraw.scrollIntoViewIfNeeded();
+          assert(await withdraw.evaluate(button => {
+            const rect = button.getBoundingClientRect();
+            const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+            return hit === button || button.contains(hit);
+          }));
+          if (process.env.RECEIPT_SCREENSHOTS) {
+            await sharingError.scrollIntoViewIfNeeded();
+            await settleTransitions();
+            await page.screenshot({ path: `.next/receipt-sharing-error-${viewport.width}.png` });
+          }
+          const dismissError = detail.getByRole('button', { name: 'Fechar mensagem de erro' });
+          await dismissError.focus();
+          await page.keyboard.press('Enter');
+          await sharingError.waitFor({ state: 'hidden' });
+          assert(await withdraw.evaluate(button => button === document.activeElement));
+          await page.keyboard.press('Enter');
+          const sharingSuccess = detail.getByRole('status').filter({ hasText: 'Preços desta nota removidos da página pública.' });
+          await sharingSuccess.waitFor();
+          const share = detail.getByRole('button', { name: 'Compartilhar preços', exact: true });
+          assert(await share.isEnabled());
+          const dismissSuccess = detail.getByRole('button', { name: 'Fechar mensagem de sucesso' });
+          await dismissSuccess.focus();
+          await page.keyboard.press('Enter');
+          await sharingSuccess.waitFor({ state: 'hidden' });
+          assert(await share.evaluate(button => button === document.activeElement));
+          assert.equal(sharingAttempts, 2);
           await page.keyboard.press('Escape');
           await detail.waitFor({ state: 'hidden' });
           await page.waitForFunction(() => document.activeElement?.classList.contains('receipt-row'));
@@ -144,10 +183,23 @@ test('receipt components retain long-list access, focus, cancellation and progre
           await page.getByRole('button', { name: 'Confirmar exclusão' }).click();
           await requested;
           rows = rows.filter(r => r.id !== 1);
+          await page.evaluate(() => {
+            window.deletionFocus = [];
+            document.addEventListener('focusin', event => window.deletionFocus.push({
+              tag: event.target.tagName,
+              dialogCount: document.querySelectorAll('[role=dialog]').length,
+              hidden: Boolean(event.target.closest('[aria-hidden=true]')),
+            }));
+          });
           await pendingDelete.fulfill({ status: 204 });
           await page.getByRole('status').filter({ hasText: 'Nota excluída' }).waitFor();
           await trigger.waitFor({ state: 'hidden' });
           await page.waitForFunction(() => document.activeElement?.tagName === 'MAIN');
+          // Check ordering, not just a momentary MAIN focus before a retiring
+          // trap recaptures it. Include a full MUI transition interval.
+          await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 350)));
+          assert.equal(await page.evaluate(() => document.activeElement.tagName), 'MAIN');
+          assert.deepEqual(await page.evaluate(() => window.deletionFocus), [{ tag: 'MAIN', dialogCount: 0, hidden: false }]);
           assert.equal(await list.locator('.receipt-row').count(), 17);
           assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
           assert.deepEqual(errors, []);

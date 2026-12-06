@@ -116,8 +116,10 @@ test('workspace hooks preserve import, privacy, grouping, planning and deletion 
           assert.match(saved.body, /name="share"\r\n\r\nno/);
           await page.getByRole('button', { name: 'Compartilhar preços', exact: true }).click();
           await page.getByRole('button', { name: 'Retirar contribuição' }).waitFor();
+          const sharingDialog = page.getByRole('dialog', { name: 'Mercado teste' });
+          await sharingDialog.getByRole('status').filter({ hasText: 'Preços desta nota compartilhados.' }).waitFor();
+          await sharingDialog.getByRole('button', { name: 'Fechar mensagem de sucesso' }).click();
           await page.getByRole('button', { name: 'Fechar detalhes da nota' }).click();
-          await page.getByRole('button', { name: 'Fechar mensagem de sucesso' }).click();
           assert.equal(await page.getByRole('status').filter({ hasText: 'Preços desta nota compartilhados.' }).count(), 0);
           await navigate('Próxima compra');
           await page.getByRole('button', { name: 'Dispensar' }).click();

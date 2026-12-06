@@ -64,6 +64,7 @@ export default function Home() {
       onClearError={() => setError("")}
       onClearNotice={() => setNotice("")}
       loading={loading}
+      overlayOpen={Boolean(receipts.selectedReceipt || receipts.deleteTarget)}
     >
       {tab === "overview" && (
         <Overview
@@ -110,7 +111,7 @@ export default function Home() {
       <ReceiptOverlays
         receipts={receipts}
         deletePending={deletePending}
-        restoreOpener={receiptFocus.restoreOpener}
+        receiptFocus={receiptFocus}
       />
     </AppShell>
   );

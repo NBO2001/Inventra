@@ -35,6 +35,7 @@ export default function AppShell({
   onClearError,
   onClearNotice,
   loading,
+  overlayOpen,
   children,
 }: {
   tab: Tab;
@@ -45,6 +46,7 @@ export default function AppShell({
   onClearError: () => void;
   onClearNotice: () => void;
   loading: boolean;
+  overlayOpen: boolean;
   children: ReactNode;
 }) {
   return (
@@ -275,6 +277,9 @@ export default function AppShell({
         </Paper>
         <Stack
           sx={{
+            // Page feedback is outside a modal's accessible subtree. Keep it
+            // out of the way while dialog-local feedback is active.
+            display: overlayOpen ? "none" : "flex",
             position: "fixed",
             zIndex: (theme) => theme.zIndex.modal + 1,
             bottom: 16,

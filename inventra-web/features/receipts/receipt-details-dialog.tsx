@@ -1,6 +1,8 @@
 "use client";
 
+import { useRef } from "react";
 import {
+  Alert,
   Box,
   Button,
   Dialog,
@@ -21,13 +23,24 @@ type Props = {
   detail: ReceiptDetail;
   onClose: () => void;
   onSharingChange: (id: number, shared: boolean) => void;
+  sharing: boolean;
+  sharingError: string;
+  sharingNotice: string;
+  onClearSharingError: () => void;
+  onClearSharingNotice: () => void;
 };
 
 export default function ReceiptDetailsDialog({
   detail,
   onClose,
   onSharingChange,
+  sharing,
+  sharingError,
+  sharingNotice,
+  onClearSharingError,
+  onClearSharingNotice,
 }: Props) {
+  const sharingButton = useRef<HTMLButtonElement>(null);
   return (
     <Dialog
       open
@@ -173,16 +186,53 @@ export default function ReceiptDetailsDialog({
             </Typography>
           </Box>
           <Button
+            ref={sharingButton}
             variant="outlined"
+            disabled={sharing}
+            aria-busy={sharing}
             onClick={() =>
               onSharingChange(detail.receipt.id, !detail.receipt.shared)
             }
           >
-            {detail.receipt.shared
-              ? "Retirar contribuição"
-              : "Compartilhar preços"}
+            {sharing
+              ? "Atualizando preços..."
+              : detail.receipt.shared
+                ? "Retirar contribuição"
+                : "Compartilhar preços"}
           </Button>
         </Stack>
+        {sharing && (
+          <Typography role="status" sx={{ mt: 2, fontSize: 12 }}>
+            Atualizando preços...
+          </Typography>
+        )}
+        {sharingError && (
+          <Alert
+            severity="error"
+            closeText="Fechar mensagem de erro"
+            onClose={() => {
+              onClearSharingError();
+              sharingButton.current?.focus();
+            }}
+            sx={{ mt: 2 }}
+          >
+            {sharingError}
+          </Alert>
+        )}
+        {sharingNotice && (
+          <Alert
+            severity="success"
+            role="status"
+            closeText="Fechar mensagem de sucesso"
+            onClose={() => {
+              onClearSharingNotice();
+              sharingButton.current?.focus();
+            }}
+            sx={{ mt: 2 }}
+          >
+            {sharingNotice}
+          </Alert>
+        )}
       </DialogContent>
     </Dialog>
   );
