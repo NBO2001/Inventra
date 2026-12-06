@@ -5,7 +5,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:plan-deletion": "node --test tests/plan-deletion-race.cjs"
+    "test:plan-deletion": "node --test tests/plan-deletion-race.cjs",
+    "test:workspace": "node --test tests/workspace-flows.cjs",
+    "test:focused": "tsc -p tests/tsconfig.json && node --test tests/api.test.cjs tests/format.test.cjs tests/hooks.test.cjs"
   },
   "dependencies": {
     "@emotion/cache": "^11.14.0",
@@ -21,6 +23,7 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "happy-dom": "^21.0.4",
     "playwright": "^1.65.2",
     "typescript": "^5.9.0"
   }

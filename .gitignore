@@ -17,3 +17,4 @@ inventra-web/node_modules/
 inventra-web/.next/
 inventra-web/tsconfig.tsbuildinfo
 prd.json
+inventra-web/.test-build/
