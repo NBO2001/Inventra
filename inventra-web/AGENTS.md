@@ -7,3 +7,10 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Material UI migration
+
+- Use the Inventra theme in `app/theme.ts` and MUI `sx` for migrated UI. MUI v9 removed shorthand system props such as `alignItems` from Stack; put them in `sx`.
+- The App Router adapter enables MUI's CSS layer. Unlayered legacy global selectors win over that layer, so keep raw-control resets scoped away from MUI controls. Delete a legacy selector only after checking its other feature consumers.
+- Receipt menus mount confirmation only after the menu exit transition, so menu focus restoration cannot steal focus from Cancel. Dialogs use MUI's focus containment; `receipt-overlays.tsx` owns restoration to the surviving row or main content.
+- Browser checks: build first, then run `test:receipts`, `test:workspace`, and `test:plan-deletion`. `RECEIPT_SCREENSHOTS=1 npm run test:receipts` saves synthetic-data screenshots under `.next/`. Phone receipt checks emulate touch as well as a narrow viewport.

@@ -1,6 +1,8 @@
+import { Box, List, ListItem, ListItemText, Typography } from "@mui/material";
 import type { Month } from "../../lib/models";
 import { currency, monthLabel } from "../../lib/format";
 import Empty from "../../components/empty";
+import DashboardPanel from "../../components/dashboard-panel";
 
 export default function MonthlySpending({
   months,
@@ -10,31 +12,40 @@ export default function MonthlySpending({
   onImport: () => void;
 }) {
   return (
-    <div className="panel">
-      <div className="panel-head">
-        <div>
-          <h3>Evolução mensal</h3>
-          <p>Gasto e tributos aproximados, somando todos os mercados</p>
-        </div>
-      </div>
+    <DashboardPanel
+      title="Evolução mensal"
+      subtitle="Gasto e tributos aproximados, somando todos os mercados"
+    >
       {months.length ? (
-        <div className="month-list">
+        <List disablePadding>
           {months.map((month) => (
-            <div className="month-row" key={month.month}>
-              <div>
-                <strong>{monthLabel(month.month)}</strong>
-                <small>
-                  {month.count} {month.count === 1 ? "nota" : "notas"} ·
-                  tributos em {month.tax_count}/{month.count}
-                </small>
-              </div>
-              <div className="month-values">
-                <strong>{currency(month.spend)}</strong>
-                <small>{currency(month.tax)} em tributos aprox.</small>
-              </div>
-            </div>
+            <ListItem
+              key={month.month}
+              disableGutters
+              sx={{ gap: 2, borderTop: 1, borderColor: "divider", py: 1.75 }}
+            >
+              <ListItemText
+                primary={monthLabel(month.month)}
+                secondary={`${month.count} ${month.count === 1 ? "nota" : "notas"} · tributos em ${month.tax_count}/${month.count}`}
+                sx={{ m: 0 }}
+                slotProps={{
+                  primary: { sx: { fontSize: 12, fontWeight: 700 } },
+                  secondary: { sx: { fontSize: 10, mt: 0.5 } },
+                }}
+              />
+              <Box sx={{ textAlign: "right" }}>
+                <Typography sx={{ fontSize: 13, fontWeight: 700 }}>
+                  {currency(month.spend)}
+                </Typography>
+                <Typography
+                  sx={{ fontSize: 10, color: "text.secondary", mt: 0.5 }}
+                >
+                  {currency(month.tax)} em tributos aprox.
+                </Typography>
+              </Box>
+            </ListItem>
           ))}
-        </div>
+        </List>
       ) : (
         <Empty
           title="Ainda não há compras"
@@ -42,6 +53,6 @@ export default function MonthlySpending({
           action={onImport}
         />
       )}
-    </div>
+    </DashboardPanel>
   );
 }

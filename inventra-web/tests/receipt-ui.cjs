@@ -25,7 +25,7 @@ test('receipt components retain long-list access, focus, cancellation and progre
     browser = await chromium.launch();
     for (const viewport of [{ width: 1440, height: 1000 }, { width: 320, height: 640 }]) {
       await t.test(`${viewport.width}px`, async () => {
-        const page = await browser.newPage({ viewport });
+        const page = await browser.newPage({ viewport, hasTouch: viewport.width < 760 });
         page.setDefaultTimeout(10000);
         let rows = Array.from({ length: 18 }, (_, i) => ({
           id: 18 - i, store: `Mercado ${18 - i}`, issued_at: '2026-12-01', total: '20', approx_tax: '1', shared: 1, item_count: 1,
@@ -53,10 +53,16 @@ test('receipt components retain long-list access, focus, cancellation and progre
         });
         try {
           await page.goto('http://127.0.0.1:3194');
-          const list = page.getByRole('region', { name: 'Todas as notas importadas' });
+          const activate = locator => viewport.width < 760 ? locator.tap() : locator.click();
+          const settleTransitions = () => page.evaluate(() => Promise.all(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {}))));
+          const list = page.getByRole('region', { name: 'Todas as notas importadas', includeHidden: true });
           await list.locator('.receipt-row').last().waitFor();
           assert.equal(await list.locator('.receipt-row').count(), 18);
           assert.equal(await page.locator('button button').count(), 0);
+          if (process.env.RECEIPT_SCREENSHOTS) {
+            await settleTransitions();
+            await page.screenshot({ path: `.next/overview-${viewport.width}.png`, fullPage: true });
+          }
           await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
           const row = list.locator('.receipt-row').last();
           await row.click();
@@ -69,22 +75,36 @@ test('receipt components retain long-list access, focus, cancellation and progre
           assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Fechar detalhes da nota');
           await page.keyboard.press('Escape');
           await detail.waitFor({ state: 'hidden' });
-          await page.waitForFunction(() => document.activeElement?.className === 'receipt-row');
-          if (process.env.RECEIPT_SCREENSHOTS) await page.screenshot({ path: `.next/receipts-${viewport.width}.png`, fullPage: true });
+          await page.waitForFunction(() => document.activeElement?.classList.contains('receipt-row'));
+
           const trigger = page.locator('#receipt-options-1');
-          await trigger.click();
-          const action = page.getByRole('button', { name: 'Excluir nota', exact: true });
+          await activate(trigger);
+          const action = page.getByRole('menuitem', { name: 'Excluir nota', exact: true });
           await action.waitFor();
-          if (process.env.RECEIPT_SCREENSHOTS) await page.screenshot({ path: `.next/receipt-menu-${viewport.width}.png`, fullPage: true });
+          await action.focus();
+          await page.keyboard.press('ArrowDown');
+          assert.equal(await action.evaluate(el => el === document.activeElement), true);
+          if (viewport.width < 760) {
+            const triggerSize = await trigger.boundingBox();
+            assert(triggerSize.width >= 44 && triggerSize.height >= 44);
+          }
+          if (process.env.RECEIPT_SCREENSHOTS) {
+            await settleTransitions();
+            await page.screenshot({ path: `.next/receipt-menu-${viewport.width}.png` });
+          }
           const bounds = await action.boundingBox();
           assert(bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= viewport.width && bounds.y + bounds.height <= viewport.height);
           await page.keyboard.press('Escape');
           await page.waitForFunction(() => document.activeElement?.id === 'receipt-options-1');
-          await trigger.click();
-          await action.click();
+          await activate(trigger);
+          await activate(action);
           const dialog = page.getByRole('dialog', { name: 'Excluir nota de Mercado 1?' });
           await dialog.waitFor();
-          if (process.env.RECEIPT_SCREENSHOTS) await page.screenshot({ path: `.next/receipt-dialog-${viewport.width}.png`, fullPage: true });
+          if (process.env.RECEIPT_SCREENSHOTS) {
+            await settleTransitions();
+            await page.screenshot({ path: `.next/receipt-dialog-${viewport.width}.png` });
+          }
+          await dialog.getByText(/histórico, sua contribuição para os gastos, seus itens e os preços compartilhados/).waitFor();
           assert.equal(await list.locator('.receipt-row').count(), 18);
           assert.equal(await page.locator('.modal-backdrop').count(), 0);
           await page.waitForFunction(() => document.activeElement?.textContent === 'Cancelar');
@@ -96,12 +116,22 @@ test('receipt components retain long-list access, focus, cancellation and progre
           await dialog.waitFor({ state: 'hidden' });
           await page.waitForFunction(() => document.activeElement?.id === 'receipt-options-1');
           assert.equal(deleteAttempts, 0);
-          await trigger.click();
-          await action.click();
+          await trigger.focus();
+          await page.keyboard.press('Enter');
+          await action.waitFor();
+          await page.keyboard.press('Tab');
+          await action.waitFor({ state: 'hidden' });
+          await page.waitForFunction(() => document.activeElement?.id === 'receipt-options-1');
+          await activate(trigger);
+          await action.waitFor();
+          await page.locator('.MuiMenu-root .MuiBackdrop-root').click({ position: { x: 2, y: 2 } });
+          await action.waitFor({ state: 'hidden' });
+          await activate(trigger);
+          await activate(action);
           const firstDelete = page.waitForRequest(r => r.method() === 'DELETE');
           await page.getByRole('button', { name: 'Confirmar exclusão' }).click();
           await firstDelete;
-          await page.waitForFunction(() => document.querySelector('.delete-dialog')?.textContent.includes('Excluindo nota...'));
+          await page.waitForFunction(() => document.querySelector('[aria-labelledby=delete-title]')?.textContent.includes('Excluindo nota...'));
           assert(await page.getByRole('button', { name: 'Cancelar' }).isDisabled());
           await page.keyboard.press('Escape');
           assert(await dialog.isVisible());
