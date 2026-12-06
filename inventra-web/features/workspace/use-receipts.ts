@@ -27,7 +27,7 @@ export function useReceipts({
   setError,
   setNotice,
 }: ReceiptOptions) {
-  const [selectedReceipt, setSelectedReceipt] = useState<number | null>(null);
+  const [selectedReceipt, setSelectedReceiptState] = useState<number | null>(null);
   const [receiptDetail, setReceiptDetail] = useState<ReceiptDetail | null>(
     null,
   );
@@ -38,33 +38,51 @@ export function useReceipts({
   const [sharingError, setSharingError] = useState("");
   const [sharingNotice, setSharingNotice] = useState("");
   const sharingPending = useRef(false);
-  const openReceipt = async (id: number) => {
-    beforeOpen();
-    setError("");
+  const receiptSession = useRef(0);
+  const invalidateSharing = () => {
+    receiptSession.current += 1;
+    sharingPending.current = false;
+    setSharing(false);
     setSharingError("");
     setSharingNotice("");
+  };
+  const setSelectedReceipt = (id: number | null) => {
+    invalidateSharing();
+    setSelectedReceiptState(id);
+  };
+  const openReceipt = async (id: number) => {
+    invalidateSharing();
+    const session = receiptSession.current;
+    beforeOpen();
+    setError("");
     try {
       const detail = await inventraApi.receipt(id);
+      if (session !== receiptSession.current) return;
       setReceiptDetail(detail);
-      setSelectedReceipt(id);
+      setSelectedReceiptState(id);
       setDeleteError("");
     } catch (e) {
-      setError((e as Error).message);
+      if (session === receiptSession.current) setError((e as Error).message);
     }
   };
 
   const updateSharing = async (id: number, shared: boolean) => {
-    if (sharingPending.current) return;
+    if (sharingPending.current || selectedReceipt !== id) return;
+    const session = receiptSession.current;
+    const isCurrent = () => session === receiptSession.current;
     sharingPending.current = true;
     setSharing(true);
     setSharingError("");
     setSharingNotice("");
     try {
       await inventraApi.shareReceipt(id, shared);
+      // The server mutation still affects the catalog after its dialog closes.
       await refresh();
+      if (!isCurrent()) return;
       const detail = await inventraApi.receipt(id);
-      // Refresh the open detail without capturing a new opener or reopening a
-      // dialog the person closed while this request was in flight.
+      if (!isCurrent()) return;
+      // Feedback, detail replacement and completion belong to this dialog
+      // session. Closing/switching invalidates all three, including same-ID reopen.
       setReceiptDetail((current) =>
         current?.receipt.id === id ? detail : current,
       );
@@ -74,12 +92,15 @@ export function useReceipts({
           : "Preços desta nota removidos da página pública.",
       );
     } catch (e) {
+      if (!isCurrent()) return;
       setSharingError(
         `Não foi possível atualizar os preços desta nota: ${(e as Error).message} Tente novamente.`,
       );
     } finally {
-      sharingPending.current = false;
-      setSharing(false);
+      if (isCurrent()) {
+        sharingPending.current = false;
+        setSharing(false);
+      }
     }
   };
 

@@ -15,7 +15,9 @@ can also be imported by server pages.
 - `useReceipts`: detail loading, sharing mutations and dialog-local feedback,
   delete target/progress/errors and deletion coordination. Focus callbacks
   remain in the UI; sharing refreshes do not recapture the opener or reopen
-  closed details.
+  closed details. Closing or switching invalidates the dialog session: late
+  sharing results still refresh the catalog after a successful server mutation,
+  but cannot update another dialog's detail, feedback or pending state.
 
 All private endpoint paths and payloads live in `lib/api.ts`; public server reads
 live in `lib/public-api.ts`. Keep their response models in `lib/models.ts` and

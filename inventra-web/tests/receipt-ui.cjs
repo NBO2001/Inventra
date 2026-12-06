@@ -206,6 +206,62 @@ test('receipt components retain long-list access, focus, cancellation and progre
         } finally { await page.close(); }
       });
     }
+    for (const viewport of [{ width: 1440, height: 1000 }, { width: 320, height: 640 }]) {
+      for (const outcome of ['success', 'failure']) {
+        await t.test(`sharing ${outcome} from A after B opens (${viewport.width}px)`, async () => {
+          const page = await browser.newPage({ viewport, hasTouch: viewport.width < 760 });
+          page.setDefaultTimeout(10000);
+          const rows = [42, 43].map(id => ({ id, store: `Mercado ${id}`, issued_at: '2026-12-01', total: '20', approx_tax: '1', shared: 1, item_count: 1 }));
+          const pending = new Map();
+          await page.route('**/api/**', async route => {
+            const endpoint = new URL(route.request().url()).pathname;
+            const sharingId = endpoint.match(/^\/api\/receipts\/(42|43)\/sharing$/)?.[1];
+            if (sharingId) { pending.set(Number(sharingId), route); return; }
+            const detailId = endpoint.match(/^\/api\/receipts\/(42|43)$/)?.[1];
+            if (detailId) return route.fulfill({ json: { receipt: rows.find(row => row.id === Number(detailId)), items: [] } });
+            const data = {
+              '/api/dashboard': { receipts: rows, months: [], available_store_count: 2 },
+              '/api/settings': { share_mode: 'ask' }, '/api/products': { products: [] },
+              '/api/replenishment': { suggestions: [] }, '/api/prices': { observations: [] },
+            };
+            assert(endpoint in data, `Unexpected endpoint ${endpoint}`);
+            return route.fulfill({ json: data[endpoint] });
+          });
+          try {
+            await page.goto('http://127.0.0.1:3194');
+            await page.getByRole('button', { name: /Mercado 42.*Nota #42/ }).click();
+            const first = page.waitForRequest('**/receipts/42/sharing');
+            await page.getByRole('button', { name: 'Retirar contribuição' }).click();
+            await first;
+            await page.getByRole('button', { name: 'Fechar detalhes da nota' }).click();
+            await page.getByRole('button', { name: /Mercado 43.*Nota #43/ }).click();
+            const otherDialog = page.getByRole('dialog', { name: 'Mercado 43', exact: true });
+            const otherAction = otherDialog.getByRole('button', { name: 'Retirar contribuição' });
+            assert(await otherAction.isEnabled());
+            // A's completion must not clear B's newer pending mutation either.
+            const second = page.waitForRequest('**/receipts/43/sharing');
+            await otherAction.click();
+            await second;
+            const firstResponse = page.waitForResponse('**/receipts/42/sharing');
+            const refreshed = outcome === 'success' ? page.waitForResponse('**/api/dashboard') : null;
+            if (outcome === 'success') rows[0].shared = 0;
+            await pending.get(42).fulfill(outcome === 'success' ? { status: 204 } : { status: 500, json: { error: 'A withdrawal failed' } });
+            await (await firstResponse).finished();
+            if (refreshed) await (await refreshed).finished();
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            await otherDialog.getByText('Compartilhados sem seus dados pessoais').waitFor();
+            assert.equal(await otherDialog.getByRole('alert').count(), 0);
+            assert.equal(await otherDialog.getByText('Preços desta nota removidos da página pública.').count(), 0);
+            assert(await otherDialog.getByRole('button', { name: 'Atualizando preços...' }).isDisabled());
+            rows[1].shared = 0;
+            await pending.get(43).fulfill({ status: 204 });
+            await otherDialog.getByRole('status').filter({ hasText: 'Preços desta nota removidos da página pública.' }).waitFor();
+            assert(await otherDialog.getByRole('button', { name: 'Compartilhar preços' }).isEnabled());
+            await otherDialog.getByText('Somente no seu histórico').waitFor();
+          } finally { await page.close(); }
+        });
+      }
+    }
   } finally {
     if (browser) await browser.close();
     server.kill('SIGTERM');
