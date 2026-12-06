@@ -253,6 +253,26 @@ def test_import_dashboard_duplicate_and_withdrawal(client):
     assert client.get("/api/dashboard").json["months"][0]["count"] == 1
 
 
+def test_access_key_only_imports_receipt_without_exposing_key(client, monkeypatch):
+    key = parse_receipt(SAMPLE.read_text())["access_key"]
+    requested_urls = []
+
+    def fetch(url):
+        requested_urls.append(url)
+        return SAMPLE.read_text()
+
+    monkeypatch.setattr("application.receipt_import.fetch_qr_url", fetch)
+    response = client.post("/api/receipts/preview", data={"access_key": key})
+    assert response.status_code == 200
+    assert requested_urls == [
+        f"http://sistemas.sefaz.am.gov.br/nfceweb/consultarNFCe.jsp?p={key}"
+    ]
+    assert "access_key" not in response.json["receipt"]
+    created = client.post("/api/receipts", data={"access_key": key, "share": "no"})
+    assert created.status_code == 201
+    assert len(requested_urls) == 2
+
+
 def test_delete_receipt_removes_items_shared_prices_and_allows_reimport(client):
     created = upload(client, "yes")
     assert created.status_code == 201
