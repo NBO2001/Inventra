@@ -4,7 +4,7 @@ import { createTheme, type ThemeOptions } from "@mui/material/styles";
 
 const headingFont = "Manrope, 'DM Sans', sans-serif";
 
-// Shared Inventra tokens. Migrated screens use MUI sx; legacy features migrate in stages.
+// Shared Inventra tokens. Feature styles use MUI sx; CssBaseline owns global resets.
 const themeOptions = {
   palette: {
     mode: "light",
