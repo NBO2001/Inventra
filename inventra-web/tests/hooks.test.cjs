@@ -316,3 +316,89 @@ test('private prices load on activation, retain observations on failure, and ref
   await act(async () => { await hook.current.prices.refreshPrices(); });
   assert.deepEqual(hook.current.prices.observations, []);
 });
+
+test('receipt sharing keeps feedback local, retains the opener, and supports failure/retry', async t => {
+  const failure = deferred();
+  const sharingApi = t.mock.method(api, 'shareReceipt', () => failure.promise);
+  const read = t.mock.method(api, 'receipt', async () => ({ receipt, items: [] }));
+  const { hook, callbacks } = await receiptWorkspace(t);
+  await act(async () => { await hook.current.receipts.openReceipt(42); });
+  let pending;
+  await act(() => { pending = hook.current.receipts.updateSharing(42, false); });
+  assert.equal(hook.current.receipts.sharing, true);
+  await act(async () => { await hook.current.receipts.updateSharing(42, false); });
+  assert.equal(sharingApi.mock.callCount(), 1);
+  await act(async () => { failure.reject(new Error('withdrawal offline')); await pending; });
+  assert.match(hook.current.receipts.sharingError, /withdrawal offline.*Tente novamente/);
+  assert.equal(hook.current.receipts.sharing, false);
+  assert.equal(hook.current.receipts.receiptDetail.receipt.shared, 1);
+  assert.equal(hook.current.error, '');
+  assert.equal(hook.current.notice, '');
+  sharingApi.mock.mockImplementation(async () => {});
+  read.mock.mockImplementation(async () => ({ receipt: { ...receipt, shared: 0 }, items: [] }));
+  await act(async () => { await hook.current.receipts.updateSharing(42, false); });
+  assert.equal(hook.current.receipts.receiptDetail.receipt.shared, 0);
+  assert.equal(hook.current.receipts.sharingError, '');
+  assert.match(hook.current.receipts.sharingNotice, /removidos da página pública/);
+  assert.equal(callbacks.beforeOpen.mock.callCount(), 1);
+  assert.equal(hook.current.notice, '');
+});
+
+test('a sharing response does not reopen details closed while the mutation was pending', async t => {
+  const pending = deferred();
+  t.mock.method(api, 'shareReceipt', () => pending.promise);
+  t.mock.method(api, 'receipt', async () => ({ receipt, items: [] }));
+  const { hook } = await receiptWorkspace(t);
+  await act(async () => { await hook.current.receipts.openReceipt(42); });
+  let request;
+  await act(() => { request = hook.current.receipts.updateSharing(42, false); });
+  await act(async () => {
+    hook.current.receipts.setSelectedReceipt(null);
+    hook.current.receipts.setReceiptDetail(null);
+  });
+  await act(async () => { pending.resolve(); await request; });
+  assert.equal(hook.current.receipts.selectedReceipt, null);
+  assert.equal(hook.current.receipts.receiptDetail, null);
+});
+
+for (const outcome of ['success', 'failure']) {
+  test(`a delayed sharing ${outcome} for A cannot change B's detail, feedback or pending request`, async t => {
+    const first = deferred(), second = deferred();
+    const otherReceipt = { ...receipt, id: 43, store: 'Mercado B' };
+    let otherShared = 1;
+    t.mock.method(api, 'shareReceipt', id => id === 42 ? first.promise : second.promise);
+    t.mock.method(api, 'receipt', async id => ({
+      receipt: id === 42 ? receipt : { ...otherReceipt, shared: otherShared }, items: [],
+    }));
+    const { hook } = await receiptWorkspace(t);
+    await act(async () => { await hook.current.receipts.openReceipt(42); });
+    let firstRequest, secondRequest;
+    await act(() => { firstRequest = hook.current.receipts.updateSharing(42, false); });
+    await act(async () => {
+      hook.current.receipts.setSelectedReceipt(null);
+      hook.current.receipts.setReceiptDetail(null);
+    });
+    await act(async () => { await hook.current.receipts.openReceipt(43); });
+    assert.equal(hook.current.receipts.sharing, false);
+    assert.equal(hook.current.receipts.sharingError, '');
+    assert.equal(hook.current.receipts.sharingNotice, '');
+    await act(() => { secondRequest = hook.current.receipts.updateSharing(43, false); });
+    assert.equal(hook.current.receipts.sharing, true);
+    await act(async () => {
+      if (outcome === 'success') first.resolve();
+      else first.reject(new Error('A withdrawal failed'));
+      await firstRequest;
+    });
+    assert.equal(hook.current.receipts.selectedReceipt, 43);
+    assert.equal(hook.current.receipts.receiptDetail.receipt.id, 43);
+    assert.equal(hook.current.receipts.receiptDetail.receipt.shared, 1);
+    assert.equal(hook.current.receipts.sharingError, '');
+    assert.equal(hook.current.receipts.sharingNotice, '');
+    assert.equal(hook.current.receipts.sharing, true);
+    await act(async () => { otherShared = 0; second.resolve(); await secondRequest; });
+    assert.equal(hook.current.receipts.sharing, false);
+    assert.equal(hook.current.receipts.receiptDetail.receipt.shared, 0);
+    assert.match(hook.current.receipts.sharingNotice, /removidos da página pública/);
+    assert.equal(hook.current.error, '');
+  });
+}

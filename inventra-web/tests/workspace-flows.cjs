@@ -26,7 +26,7 @@ test('workspace hooks preserve import, privacy, grouping, planning and deletion 
     browser = await chromium.launch();
     for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
       await t.test(`${viewport.width}px`, async () => {
-        const page = await browser.newPage({ viewport });
+        const page = await browser.newPage({ viewport, hasTouch: viewport.width < 760 });
         page.setDefaultTimeout(10000);
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
@@ -116,7 +116,11 @@ test('workspace hooks preserve import, privacy, grouping, planning and deletion 
           assert.match(saved.body, /name="share"\r\n\r\nno/);
           await page.getByRole('button', { name: 'Compartilhar preços', exact: true }).click();
           await page.getByRole('button', { name: 'Retirar contribuição' }).waitFor();
+          const sharingDialog = page.getByRole('dialog', { name: 'Mercado teste' });
+          await sharingDialog.getByRole('status').filter({ hasText: 'Preços desta nota compartilhados.' }).waitFor();
+          await sharingDialog.getByRole('button', { name: 'Fechar mensagem de sucesso' }).click();
           await page.getByRole('button', { name: 'Fechar detalhes da nota' }).click();
+          assert.equal(await page.getByRole('status').filter({ hasText: 'Preços desta nota compartilhados.' }).count(), 0);
           await navigate('Próxima compra');
           await page.getByRole('button', { name: 'Dispensar' }).click();
           await page.getByRole('button', { name: 'Dispensar' }).waitFor({ state: 'hidden' });
@@ -139,12 +143,12 @@ test('workspace hooks preserve import, privacy, grouping, planning and deletion 
           await page.getByText('1 registros encontrados').waitFor();
           await navigate('Visão geral');
           await page.locator('#receipt-options-21').click();
-          await page.getByRole('button', { name: 'Excluir nota', exact: true }).click();
+          await page.getByRole('menuitem', { name: 'Excluir nota', exact: true }).click();
           await page.getByRole('button', { name: 'Cancelar' }).click();
           assert.equal(deleteAttempts, 0);
           await page.waitForFunction(() => document.activeElement?.id === 'receipt-options-21');
           await page.locator('#receipt-options-21').click();
-          await page.getByRole('button', { name: 'Excluir nota', exact: true }).click();
+          await page.getByRole('menuitem', { name: 'Excluir nota', exact: true }).click();
           await page.getByRole('button', { name: 'Confirmar exclusão' }).click();
           await page.getByRole('alert').filter({ hasText: 'Falha simulada' }).waitFor();
           assert.equal(await page.locator('.receipt-row').count(), 1);

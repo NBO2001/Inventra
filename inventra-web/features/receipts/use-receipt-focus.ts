@@ -6,6 +6,7 @@ import { useRef } from "react";
 export function useReceiptFocus() {
   const mainRef = useRef<HTMLElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const pending = useRef<HTMLElement | null>(null);
 
   const captureOpener = () => {
     opener.current =
@@ -13,9 +14,29 @@ export function useReceiptFocus() {
         ? document.activeElement
         : null;
   };
-  const restoreOpener = () =>
-    requestAnimationFrame(() => opener.current?.focus());
-  const focusMain = () => requestAnimationFrame(() => mainRef.current?.focus());
+  // Queue during the mutation/close handler. ReceiptOverlays flushes in a
+  // passive effect after the closed dialog and its focus trap are removed.
+  const restoreOpener = () => {
+    pending.current = opener.current;
+  };
+  const focusMain = () => {
+    pending.current = mainRef.current;
+  };
+  const restoreOptions = (id: number | undefined) => {
+    pending.current = document.getElementById(`receipt-options-${id}`);
+  };
+  const restoreAfterClose = () => {
+    const target = pending.current;
+    pending.current = null;
+    target?.focus();
+  };
 
-  return { mainRef, captureOpener, restoreOpener, focusMain };
+  return {
+    mainRef,
+    captureOpener,
+    restoreOpener,
+    focusMain,
+    restoreOptions,
+    restoreAfterClose,
+  };
 }

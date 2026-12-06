@@ -4,11 +4,16 @@ import { createTheme, type ThemeOptions } from "@mui/material/styles";
 
 const headingFont = "Manrope, 'DM Sans', sans-serif";
 
-// Mirror globals.css while screens migrate; keep the existing CSS authoritative.
+// Shared Inventra tokens. Migrated screens use MUI sx; legacy features migrate in stages.
 const themeOptions = {
   palette: {
     mode: "light",
-    primary: { main: "#146751", dark: "#0b473c", light: "#e2f4eb", contrastText: "#fff" },
+    primary: {
+      main: "#146751",
+      dark: "#0b473c",
+      light: "#e2f4eb",
+      contrastText: "#fff",
+    },
     background: { default: "#f7f9f6", paper: "#fff" },
     text: { primary: "#1c3130", secondary: "#71817e" },
     divider: "#e6eae6",
@@ -24,6 +29,25 @@ const themeOptions = {
     h5: { fontFamily: headingFont, fontWeight: 700 },
     h6: { fontFamily: headingFont, fontWeight: 700 },
     button: { textTransform: "none", fontWeight: 800 },
+  },
+  components: {
+    MuiButton: {
+      defaultProps: { disableElevation: true },
+      styleOverrides: {
+        root: { fontSize: 12, padding: "10px 16px", minHeight: 40 },
+      },
+    },
+    MuiButtonBase: {
+      styleOverrides: {
+        root: {
+          "&.Mui-focusVisible": {
+            outline: "3px solid #146751",
+            outlineOffset: -3,
+          },
+        },
+      },
+    },
+    MuiAlert: { styleOverrides: { root: { fontSize: 12 } } },
   },
   spacing: 8,
   shape: { borderRadius: 9 },

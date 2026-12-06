@@ -63,7 +63,7 @@ test('receipt deletion ignores every outcome of an older plan request', { timeou
           await firstRequest;
           await navigate('Visão geral');
           await page.locator('#receipt-options-1').click();
-          await page.getByRole('button', { name: 'Excluir nota', exact: true }).click();
+          await page.getByRole('menuitem', { name: 'Excluir nota', exact: true }).click();
           await page.getByRole('button', { name: 'Confirmar exclusão' }).click();
           await page.getByRole('status').filter({ hasText: 'Nota excluída' }).waitFor();
           await navigate('Próxima compra');

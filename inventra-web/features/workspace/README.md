@@ -1,6 +1,8 @@
 # Workspace data ownership
 
-`app/page.tsx` composes these hooks and owns navigation, alerts and DOM focus.
+`app/page.tsx` composes these hooks and owns navigation and page-level alerts.
+Receipt-sharing feedback is local to the detail dialog, and receipt focus
+restoration is queued until overlay teardown finishes.
 The hooks run inside its client boundary; pure `lib/models.ts` and `lib/format.ts`
 can also be imported by server pages.
 
@@ -10,8 +12,12 @@ can also be imported by server pages.
   results and the request version that ignores stale responses/errors/completion.
 - `usePrices`: private price query, observations and explicit refresh after deletion.
 - `useReceiptImport`: source inputs, preview/save progress and import failures.
-- `useReceipts`: detail loading, sharing mutations, delete target/progress/errors
-  and deletion coordination. Focus callbacks remain in the UI.
+- `useReceipts`: detail loading, sharing mutations and dialog-local feedback,
+  delete target/progress/errors and deletion coordination. Focus callbacks
+  remain in the UI; sharing refreshes do not recapture the opener or reopen
+  closed details. Closing or switching invalidates the dialog session: late
+  sharing results still refresh the catalog after a successful server mutation,
+  but cannot update another dialog's detail, feedback or pending state.
 
 All private endpoint paths and payloads live in `lib/api.ts`; public server reads
 live in `lib/public-api.ts`. Keep their response models in `lib/models.ts` and
