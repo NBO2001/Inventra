@@ -4,6 +4,7 @@ import {
   FormControl,
   FormControlLabel,
   FormLabel,
+  LinearProgress,
   Paper,
   Radio,
   RadioGroup,
@@ -12,7 +13,10 @@ import {
 import Icon from "../../components/icon";
 import FeatureHeading from "../../components/feature-heading";
 import type { useCatalog } from "../workspace/use-catalog";
-type Props = Pick<ReturnType<typeof useCatalog>, "shareMode" | "saveSettings">;
+type Props = Pick<
+  ReturnType<typeof useCatalog>,
+  "shareMode" | "savingSettings" | "saveSettings"
+>;
 
 const options = [
   ["ask", "Perguntar em cada nota", "Escolha ao importar cada nova nota."],
@@ -28,7 +32,11 @@ const options = [
   ],
 ] as const;
 
-export default function SharingSettings({ shareMode, saveSettings }: Props) {
+export default function SharingSettings({
+  shareMode,
+  savingSettings,
+  saveSettings,
+}: Props) {
   return (
     <Box component="section" sx={{ maxWidth: 760 }}>
       <FeatureHeading
@@ -42,7 +50,7 @@ export default function SharingSettings({ shareMode, saveSettings }: Props) {
         variant="outlined"
         sx={{ p: { xs: 2, sm: 3.5 }, borderRadius: "15px" }}
       >
-        <FormControl fullWidth>
+        <FormControl fullWidth disabled={savingSettings}>
           <FormLabel
             id="sharing-settings-label"
             sx={{ color: "text.primary", fontWeight: 700, fontSize: 15 }}
@@ -65,6 +73,7 @@ export default function SharingSettings({ shareMode, saveSettings }: Props) {
           <RadioGroup
             aria-labelledby="sharing-settings-label"
             aria-describedby="sharing-settings-help"
+            aria-busy={savingSettings}
             name="share-mode"
             value={shareMode}
             onChange={(_, value) => {
@@ -112,6 +121,14 @@ export default function SharingSettings({ shareMode, saveSettings }: Props) {
               />
             ))}
           </RadioGroup>
+          {savingSettings && (
+            <Box role="status" sx={{ mt: 2 }}>
+              <Typography sx={{ fontSize: 12, mb: 1 }}>
+                Salvando preferência...
+              </Typography>
+              <LinearProgress aria-label="Salvando preferência" />
+            </Box>
+          )}
         </FormControl>
       </Paper>
       <Alert

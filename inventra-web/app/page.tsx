@@ -104,6 +104,7 @@ export default function Home() {
       {tab === "settings" && (
         <SharingSettings
           shareMode={catalog.shareMode}
+          savingSettings={catalog.savingSettings}
           saveSettings={catalog.saveSettings}
         />
       )}

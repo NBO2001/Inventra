@@ -32,9 +32,9 @@ test('workspace hooks preserve import, privacy, grouping, planning and deletion 
         page.on('pageerror', error => errors.push(error.message));
         const receipt = { id: 21, store: 'Mercado teste', issued_at: '2026-12-01', total: '20.00', approx_tax: '1.00', shared: 0, item_count: 1 };
         const item = { name: 'Arroz', code: '123', quantity: '1', unit: 'UN', unit_price: '20.00', amount: '20.00' };
-        let imported = false, deleted = false, deleteAttempts = 0, previewAttempts = 0, qrAttempts = 0, settingAttempts = 0, mode = 'ask';
+        let imported = false, deleted = false, deleteAttempts = 0, previewAttempts = 0, qrAttempts = 0, settingAttempts = 0, mode = 'never';
         const requests = [];
-        let pendingPreview, pendingQr, importAttempts = 0;
+        let pendingSettings, pendingPreview, pendingQr, importAttempts = 0;
         await page.route('**/api/**', async route => {
           const request = route.request();
           const url = new URL(request.url());
@@ -68,6 +68,7 @@ test('workspace hooks preserve import, privacy, grouping, planning and deletion 
           }
           if (endpoint === '/api/settings' && request.method() === 'POST') {
             if (++settingAttempts === 1) return route.fulfill({ status: 500, json: { error: 'Falha de preferência de teste' } });
+            if (settingAttempts === 2) { pendingSettings = route; return; }
             mode = request.postDataJSON().share_mode;
             return route.fulfill({ status: 204 });
           }
@@ -96,10 +97,33 @@ test('workspace hooks preserve import, privacy, grouping, planning and deletion 
           const always = page.getByRole('radio', { name: /Compartilhar notas futuras/ });
           await always.click();
           await page.getByRole('alert').filter({ hasText: 'Falha de preferência de teste' }).waitFor();
-          assert(await page.getByRole('radio', { name: /Perguntar em cada nota/ }).isChecked());
+          assert(await page.getByRole('radio', { name: /Não compartilhar notas futuras/ }).isChecked());
           await page.getByRole('button', { name: 'Fechar mensagem de erro' }).click();
           await always.focus();
           await always.press('Space');
+          await page.getByRole('status').filter({ hasText: 'Salvando preferência...' }).waitFor();
+          const radios = page.getByRole('radiogroup', { name: 'Compartilhamento de preços' }).getByRole('radio');
+          for (const radio of await radios.all()) assert(await radio.isDisabled());
+          // A click on the old choice is visibly unavailable, rather than silently accepted.
+          await page.getByText('Não compartilhar notas futuras', { exact: true }).scrollIntoViewIfNeeded();
+          const originalChoice = await page.getByText('Não compartilhar notas futuras', { exact: true }).boundingBox();
+          await page.mouse.click(originalChoice.x + originalChoice.width / 2, originalChoice.y + originalChoice.height / 2);
+          assert.equal(settingAttempts, 2);
+          assert(await page.getByRole('radio', { name: /Não compartilhar notas futuras/ }).isChecked());
+          mode = 'always';
+          await pendingSettings.fulfill({ status: 204 });
+          await page.getByRole('status').filter({ hasText: 'Salvando preferência...' }).waitFor({ state: 'hidden' });
+          for (const radio of await radios.all()) assert(await radio.isEnabled());
+          assert(await always.isChecked());
+          // Once saving ends, reversal is accepted and survives reload.
+          await page.getByRole('radio', { name: /Não compartilhar notas futuras/ }).click();
+          await page.getByRole('status').filter({ hasText: 'Preferência salva' }).waitFor();
+          assert.equal(mode, 'never');
+          await page.reload();
+          await page.locator('.loading').waitFor({ state: 'hidden' });
+          await navigate('Configurações');
+          assert(await page.getByRole('radio', { name: /Não compartilhar notas futuras/ }).isChecked());
+          await always.click();
           await page.getByRole('status').filter({ hasText: 'Preferência salva' }).waitFor();
           assert(await always.isChecked());
           assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
