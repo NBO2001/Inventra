@@ -25,12 +25,20 @@ export default function QrCameraCapture({ onDecoded }: Props) {
       const { ok, status, result } = await inventraApi.decodeQr(form);
       if (!ok || !result.url) {
         setDebugId(result.id ?? "");
-        console.warn("QR decode failed", { reason: result.reason, id: result.id, status });
+        console.warn("QR decode failed", {
+          reason: result.reason,
+          id: result.id,
+          status,
+        });
         throw new Error(result.error || "Não foi possível ler o QR code.");
       }
       onDecoded(result.url);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível ler o QR code.");
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Não foi possível ler o QR code.",
+      );
     } finally {
       input.value = "";
       setBusy(false);
@@ -40,13 +48,30 @@ export default function QrCameraCapture({ onDecoded }: Props) {
   return (
     <div className="camera-capture">
       <label className={`camera-button ${busy ? "busy" : ""}`}>
-        <span className="camera-icon" aria-hidden="true">▣</span>
+        <span className="camera-icon" aria-hidden="true">
+          ▣
+        </span>
         <span>{busy ? "Lendo QR code..." : "Escanear QR com a câmera"}</span>
-        <input type="file" accept="image/*" capture="environment" onChange={handleImage} disabled={busy} />
+        <input
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={handleImage}
+          disabled={busy}
+        />
       </label>
-      <p>Fotografe o QR code de perto. A foto é enviada à API local para leitura. Fotos com falha são salvas para diagnóstico.</p>
-      {error && <p className="camera-error" role="alert">{error}</p>}
-      {debugId && <p className="camera-error">Imagem de diagnóstico salva: {debugId}</p>}
+      <p>
+        Fotografe o QR code de perto. A foto é enviada à API local para leitura.
+        Fotos com falha são salvas para diagnóstico.
+      </p>
+      {error && (
+        <p className="camera-error" role="alert">
+          {error}
+        </p>
+      )}
+      {debugId && (
+        <p className="camera-error">Imagem de diagnóstico salva: {debugId}</p>
+      )}
     </div>
   );
 }

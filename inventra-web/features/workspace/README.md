@@ -37,3 +37,14 @@ After `npm run build` and `npx playwright install chromium`, also run
 `npm run test:plan-deletion` and `npm run test:workspace`. These browser tests use
 synthetic data and intercepted API responses; none of these suites require
 PostgreSQL or live SEFAZ access.
+
+## Feature views
+
+Home composes overview, receipt overlays, receipt import, shopping plan,
+community prices and sharing settings. Each view receives typed state/actions
+from these hooks; keep the hook instances mounted in Home so tab changes retain
+source inputs, selections, queries and pending requests. QR photo capture lives
+in the receipt-import feature and retains its own short-lived decode feedback.
+Import preview and plan results are separate display components. Views do not
+fetch or duplicate domain models; cross-feature refresh and deletion coordination
+remain in Home and the workspace hooks.
