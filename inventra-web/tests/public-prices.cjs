@@ -113,12 +113,23 @@ test(
         await t.test(
           `${width}px hydrated and no-JavaScript routes`,
           async () => {
-            for (const javaScriptEnabled of [true, false]) {
+            for (const mode of [
+              "hydrated",
+              "before-hydration",
+              "no-javascript",
+            ]) {
+              const javaScriptEnabled = mode !== "no-javascript";
               const context = await browser.newContext({
                 viewport: { width, height: 900 },
                 javaScriptEnabled,
                 hasTouch: width < 760,
               });
+              if (mode === "before-hydration") {
+                // Withhold app scripts to check the initial server-rendered controls.
+                await context.route("**/_next/**/*.js", (route) =>
+                  route.fulfill({ contentType: "text/javascript", body: "" }),
+                );
+              }
               const page = await context.newPage();
               const errors = [];
               page.on("pageerror", (error) => errors.push(error.message));
@@ -155,7 +166,89 @@ test(
                 });
                 assert((await input.boundingBox()).height >= 44);
                 assert((await button.boundingBox()).height >= 44);
-                await input.fill("arroz & feijão");
+                // Real Tab navigation exercises native :focus-visible without MUI's JS class.
+                const assertKeyboardFocus = async (
+                  control,
+                  inputControl = false,
+                ) => {
+                  assert(
+                    await control.evaluate(
+                      (element) =>
+                        element === document.activeElement &&
+                        element.matches(":focus-visible"),
+                    ),
+                  );
+                  const focus = await control.evaluate(
+                    (element, inputControl) => {
+                      const target = inputControl
+                        ? element
+                            .closest(".MuiOutlinedInput-root")
+                            .querySelector("fieldset")
+                        : element;
+                      const style = getComputedStyle(target);
+                      return {
+                        outline: inputControl
+                          ? style.borderTopStyle
+                          : style.outlineStyle,
+                        width: parseFloat(
+                          inputControl
+                            ? style.borderTopWidth
+                            : style.outlineWidth,
+                        ),
+                        color: inputControl
+                          ? style.borderTopColor
+                          : style.outlineColor,
+                        background: style.backgroundColor,
+                      };
+                    },
+                    inputControl,
+                  );
+                  assert.notEqual(focus.outline, "none");
+                  assert(
+                    focus.width >= 2,
+                    "Keyboard focus must have a visible outline",
+                  );
+                  assert.notEqual(focus.color, focus.background);
+                };
+                await page.keyboard.press("Tab"); // Inventra home link
+                await page.keyboard.press("Tab"); // Search input
+                await assertKeyboardFocus(input, true);
+                await input.pressSequentially("arroz & feijão");
+                // Check the label while typing, before navigation can initialize it from q.
+                assert.equal(
+                  await page.locator("label").getAttribute("data-shrink"),
+                  "true",
+                );
+                const labelBounds = await page.locator("label").boundingBox();
+                const inputBounds = await input.boundingBox();
+                assert(
+                  labelBounds.y + labelBounds.height <
+                    inputBounds.y + inputBounds.height / 2,
+                  "Label must stay above entered query text",
+                );
+                if (!javaScriptEnabled && process.env.PUBLIC_SCREENSHOTS)
+                  await page.screenshot({
+                    path: path.resolve(
+                      __dirname,
+                      `../.next/public-search-focus-${width}.png`,
+                    ),
+                    fullPage: true,
+                  });
+                await page.keyboard.press("Tab");
+                await assertKeyboardFocus(button);
+                await page.keyboard.press("Tab");
+                await assertKeyboardFocus(
+                  page.getByRole("link", { name: /Arroz de teste/ }),
+                );
+                if (!javaScriptEnabled && process.env.PUBLIC_SCREENSHOTS)
+                  await page.screenshot({
+                    path: path.resolve(
+                      __dirname,
+                      `../.next/public-link-focus-${width}.png`,
+                    ),
+                    fullPage: true,
+                  });
+                await page.keyboard.press("Shift+Tab");
                 await button.press("Enter");
                 await page.waitForURL(
                   (url) => url.searchParams.get("q") === "arroz & feijão",
@@ -222,9 +315,13 @@ test(
                     .getByRole("list", { name: "Preços observados" })
                     .isVisible(),
                 );
-                await page
-                  .getByRole("link", { name: "← Todos os produtos" })
-                  .click();
+                await page.keyboard.press("Tab"); // Inventra home link
+                await page.keyboard.press("Tab");
+                const backLink = page.getByRole("link", {
+                  name: "← Todos os produtos",
+                });
+                await assertKeyboardFocus(backLink);
+                await backLink.press("Enter");
                 await page.waitForURL("**/prices");
                 await input.fill("sem resultado");
                 await button.click();

@@ -18,7 +18,25 @@ import { currency, dateLabel } from "../../lib/format";
 
 function PublicPriceShell({ children }: { children: ReactNode }) {
   return (
-    <Box sx={{ minHeight: "100vh", bgcolor: "background.default" }}>
+    <Box
+      sx={{
+        minHeight: "100vh",
+        bgcolor: "background.default",
+        // Native selectors work in server HTML, before hydration or without JS.
+        "& .MuiButtonBase-root:focus-visible, & .MuiButtonBase-root.Mui-focusVisible":
+          {
+            outline: "3px solid",
+            outlineColor: "primary.dark",
+            outlineOffset: -3,
+            boxShadow: "inset 0 0 0 5px #fff",
+          },
+        "& .MuiOutlinedInput-root:has(input:focus-visible) .MuiOutlinedInput-notchedOutline":
+          {
+            borderColor: "primary.dark",
+            borderWidth: 3,
+          },
+      }}
+    >
       <Box
         component="header"
         sx={{
@@ -184,6 +202,7 @@ export function PublicPricesView({
           label="Buscar produto"
           placeholder="Procure um produto"
           size="small"
+          slotProps={{ inputLabel: { shrink: true } }}
           sx={{ flex: 1, minWidth: 0, "& .MuiInputBase-input": { py: "11px" } }}
         />
         <Button type="submit" variant="contained" sx={{ minHeight: 44 }}>
