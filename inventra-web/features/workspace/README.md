@@ -25,6 +25,15 @@ price observations independently so one refresh failure does not undo deletion.
 Grouping resets selection only after both catalog requests succeed. Refreshing
 settings also resets the import sharing choice to the saved default, as before.
 
-After `npm run build` and `npx playwright install chromium`, run
+Run `npm run test:focused` for API, formatting and hook regression tests. It uses
+the existing TypeScript compiler to emit modules into ignored `.test-build/`,
+then Node's test runner. Hook tests mount real React hooks with React DOM and
+`act` in Happy DOM; only the API boundary is mocked. Deferred promises exercise
+pending, failed and overlapping operations without timers or a Next.js server.
+Formatting checks launch separate processes in five timezones to cover year,
+month, leap-day and DST boundaries independently of the host timezone.
+
+After `npm run build` and `npx playwright install chromium`, also run
 `npm run test:plan-deletion` and `npm run test:workspace`. These browser tests use
-synthetic data and intercepted API responses; they do not require PostgreSQL.
+synthetic data and intercepted API responses; none of these suites require
+PostgreSQL or live SEFAZ access.
