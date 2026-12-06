@@ -57,16 +57,19 @@ cd ../inventra-collector && uv run pytest -q
 cd ../inventra-web && npm run build
 ```
 
-For the receipt deletion / pending-plan browser regression, run from `inventra-web/`
+For the receipt interactions and deletion / pending-plan browser regressions, run from `inventra-web/`
 after the build:
 
 ```bash
 npx playwright install chromium
 npm run test:plan-deletion
+npm run test:receipts
 ```
 
-This starts and stops a local production server on port 3192 and uses synthetic
-API responses; it does not need the API or database running.
+These checks start and stop local production servers on ports 3192 and 3194 and
+use synthetic API responses; they do not need the API or database running.
+The receipt checks cover desktop and narrow-phone layouts, older receipts, menu
+placement, keyboard focus, cancellation, and deletion progress/failure/retry.
 
 ## Current limits
 
