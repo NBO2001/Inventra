@@ -161,7 +161,7 @@ export default function ReceiptImport({
         <TextField
           id="receipt-access-key"
           label="Chave de acesso"
-          helperText="opcional: confere se a nota é a correta"
+          helperText="importe pela chave ou use-a para conferir a nota enviada"
           fullWidth
           value={accessKey}
           onChange={(e) => setAccessKey(e.target.value)}
@@ -172,12 +172,12 @@ export default function ReceiptImport({
         <Typography
           sx={{ fontSize: 12, color: "text.secondary", lineHeight: 1.6, my: 2 }}
         >
-          A consulta pela chave no portal pode pedir CAPTCHA. Nesse caso, abra a
-          nota na SEFAZ-AM, salve a página HTML e envie o arquivo acima.
+          Se a consulta pela chave pedir CAPTCHA, abra a nota na SEFAZ-AM,
+          salve a página HTML e envie o arquivo acima.
         </Typography>
         <Button
           variant="contained"
-          disabled={busy || (!file && !qrUrl.trim())}
+          disabled={busy || (!file && !qrUrl.trim() && !accessKey.trim())}
           onClick={previewImport}
           endIcon={<Icon name="arrow" size={17} />}
           sx={{ minHeight: 44 }}
