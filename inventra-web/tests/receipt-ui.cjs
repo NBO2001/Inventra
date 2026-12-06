@@ -1,0 +1,132 @@
+// Run after npm run build and npx playwright install chromium.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const { chromium } = require('playwright');
+const path = require('node:path');
+
+test('receipt components retain long-list access, focus, cancellation and progress', { timeout: 60000 }, async t => {
+  const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-H', '127.0.0.1', '-p', '3194'], {
+    cwd: path.resolve(__dirname, '..'), stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let logs = '', browser;
+  server.stdout.on('data', chunk => { logs += chunk; });
+  server.stderr.on('data', chunk => { logs += chunk; });
+  const exited = once(server, 'exit');
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try { await fetch('http://127.0.0.1:3194'); break; }
+      catch (error) {
+        if (server.exitCode !== null || attempt >= 100) throw new Error(logs, { cause: error });
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    }
+    browser = await chromium.launch();
+    for (const viewport of [{ width: 1440, height: 1000 }, { width: 320, height: 640 }]) {
+      await t.test(`${viewport.width}px`, async () => {
+        const page = await browser.newPage({ viewport });
+        page.setDefaultTimeout(10000);
+        let rows = Array.from({ length: 18 }, (_, i) => ({
+          id: 18 - i, store: `Mercado ${18 - i}`, issued_at: '2026-12-01', total: '20', approx_tax: '1', shared: 1, item_count: 1,
+        }));
+        let pendingDelete, deleteAttempts = 0;
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        await page.route('**/api/**', async route => {
+          const endpoint = new URL(route.request().url()).pathname;
+          if (route.request().method() === 'DELETE') {
+            deleteAttempts++;
+            pendingDelete = route;
+            return;
+          }
+          const data = {
+            '/api/dashboard': { receipts: rows, months: [{ month: '2026-12', spend: String(rows.length * 20), tax: String(rows.length), count: rows.length, tax_count: rows.length }], available_store_count: rows.length },
+            '/api/settings': { share_mode: 'ask' },
+            '/api/products': { products: [] },
+            '/api/replenishment': { suggestions: [] },
+            '/api/prices': { observations: [] },
+            '/api/receipts/1': { receipt: rows.at(-1), items: [{ name: 'Arroz', quantity: '1', unit: 'UN', unit_price: '20', amount: '20' }] },
+          };
+          assert(endpoint in data, `Unexpected endpoint ${endpoint}`);
+          return route.fulfill({ json: data[endpoint] });
+        });
+        try {
+          await page.goto('http://127.0.0.1:3194');
+          const list = page.getByRole('region', { name: 'Todas as notas importadas' });
+          await list.locator('.receipt-row').last().waitFor();
+          assert.equal(await list.locator('.receipt-row').count(), 18);
+          assert.equal(await page.locator('button button').count(), 0);
+          await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+          const row = list.locator('.receipt-row').last();
+          await row.click();
+          const detail = page.getByRole('dialog', { name: 'Mercado 1', exact: true });
+          await detail.waitFor();
+          await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Fechar detalhes da nota');
+          await page.keyboard.press('Shift+Tab');
+          assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Retirar contribuição');
+          await page.keyboard.press('Tab');
+          assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Fechar detalhes da nota');
+          await page.keyboard.press('Escape');
+          await detail.waitFor({ state: 'hidden' });
+          await page.waitForFunction(() => document.activeElement?.className === 'receipt-row');
+          if (process.env.RECEIPT_SCREENSHOTS) await page.screenshot({ path: `.next/receipts-${viewport.width}.png`, fullPage: true });
+          const trigger = page.locator('#receipt-options-1');
+          await trigger.click();
+          const action = page.getByRole('button', { name: 'Excluir nota', exact: true });
+          await action.waitFor();
+          if (process.env.RECEIPT_SCREENSHOTS) await page.screenshot({ path: `.next/receipt-menu-${viewport.width}.png`, fullPage: true });
+          const bounds = await action.boundingBox();
+          assert(bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= viewport.width && bounds.y + bounds.height <= viewport.height);
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(() => document.activeElement?.id === 'receipt-options-1');
+          await trigger.click();
+          await action.click();
+          const dialog = page.getByRole('dialog', { name: 'Excluir nota de Mercado 1?' });
+          await dialog.waitFor();
+          if (process.env.RECEIPT_SCREENSHOTS) await page.screenshot({ path: `.next/receipt-dialog-${viewport.width}.png`, fullPage: true });
+          assert.equal(await list.locator('.receipt-row').count(), 18);
+          assert.equal(await page.locator('.modal-backdrop').count(), 0);
+          await page.waitForFunction(() => document.activeElement?.textContent === 'Cancelar');
+          await page.keyboard.press('Shift+Tab');
+          assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Confirmar exclusão');
+          await page.keyboard.press('Tab');
+          assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Cancelar');
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'hidden' });
+          await page.waitForFunction(() => document.activeElement?.id === 'receipt-options-1');
+          assert.equal(deleteAttempts, 0);
+          await trigger.click();
+          await action.click();
+          const firstDelete = page.waitForRequest(r => r.method() === 'DELETE');
+          await page.getByRole('button', { name: 'Confirmar exclusão' }).click();
+          await firstDelete;
+          await page.waitForFunction(() => document.querySelector('.delete-dialog')?.textContent.includes('Excluindo nota...'));
+          assert(await page.getByRole('button', { name: 'Cancelar' }).isDisabled());
+          await page.keyboard.press('Escape');
+          assert(await dialog.isVisible());
+          assert.equal(deleteAttempts, 1);
+          await pendingDelete.fulfill({ status: 500, json: { error: 'Falha simulada' } });
+          await dialog.getByRole('alert').waitFor();
+          assert.equal(await list.locator('.receipt-row').count(), 18);
+          await page.waitForFunction(() => document.activeElement?.textContent === 'Cancelar');
+          const requested = page.waitForRequest(r => r.method() === 'DELETE');
+          await page.getByRole('button', { name: 'Confirmar exclusão' }).click();
+          await requested;
+          rows = rows.filter(r => r.id !== 1);
+          await pendingDelete.fulfill({ status: 204 });
+          await page.getByRole('status').filter({ hasText: 'Nota excluída' }).waitFor();
+          await trigger.waitFor({ state: 'hidden' });
+          await page.waitForFunction(() => document.activeElement?.tagName === 'MAIN');
+          assert.equal(await list.locator('.receipt-row').count(), 17);
+          assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+          assert.deepEqual(errors, []);
+        } finally { await page.close(); }
+      });
+    }
+  } finally {
+    if (browser) await browser.close();
+    server.kill('SIGTERM');
+    await exited;
+  }
+});
