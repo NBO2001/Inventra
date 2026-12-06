@@ -1,12 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { inventraApi } from "../../lib/api";
 
 type Props = {
   onDecoded: (url: string) => void;
 };
-
-type DecodeResponse = { url?: string; error?: string; reason?: string; id?: string };
 
 export default function QrCameraCapture({ onDecoded }: Props) {
   const [busy, setBusy] = useState(false);
@@ -23,13 +22,10 @@ export default function QrCameraCapture({ onDecoded }: Props) {
     try {
       const form = new FormData();
       form.append("image", file);
-      const response = await fetch("/api/qr/decode", { method: "POST", body: form });
-      const result = (await response.json().catch(() => {
-        throw new Error("Não foi possível acessar a API local. Verifique se ela está em execução.");
-      })) as DecodeResponse;
-      if (!response.ok || !result.url) {
+      const { ok, status, result } = await inventraApi.decodeQr(form);
+      if (!ok || !result.url) {
         setDebugId(result.id ?? "");
-        console.warn("QR decode failed", { reason: result.reason, id: result.id, status: response.status });
+        console.warn("QR decode failed", { reason: result.reason, id: result.id, status });
         throw new Error(result.error || "Não foi possível ler o QR code.");
       }
       onDecoded(result.url);

@@ -1,31 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { Receipt } from "../lib/models";
+import { currency, dateLabel, monthLabel } from "../lib/format";
+import { useCatalog } from "../features/workspace/use-catalog";
+import { usePlanning } from "../features/workspace/use-planning";
+import { usePrices } from "../features/workspace/use-prices";
+import { useReceiptImport } from "../features/workspace/use-receipt-import";
+import { useReceipts } from "../features/workspace/use-receipts";
 import QrCameraCapture from "./components/qr-camera-capture";
 
-type Receipt = { id: number; store: string; issued_at: string; total: string; approx_tax: string | null; shared: number; item_count: number };
-type Month = { month: string; spend: string; tax: string; count: number; tax_count: number };
-type Dashboard = { receipts: Receipt[]; months: Month[]; available_store_count: number };
-type Item = { name: string; code?: string | null; quantity: string; unit: string; unit_price: string; amount: string };
-type Preview = { store: string; issued_at: string; total: string; discount: string; approx_tax: string | null; items: Item[] };
-type Product = { product_key: string; name: string; code: string | null; unit: string; quantity: string; last_seen: string };
-type Suggestion = { product_key: string; name: string; last_bought: string; typical_days: number; estimated_next: string };
-type Observation = { name: string; unit: string; unit_price: string; store: string; issued_at: string };
-type PlanItem = { name: string; quantity: string; amount: string; observed_at: string };
-type Plan = { stores: Record<string, PlanItem[]>; missing: string[]; total: string; single_store_total: string | null; coverage: number; count: number } | null;
 type Tab = "overview" | "import" | "plan" | "prices" | "settings";
-
-const currency = (value: string | number | null | undefined) => value == null ? "—" : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(value));
-const dateLabel = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR");
-const monthLabel = (value: string) => new Date(`${value}-01T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
-
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api${path}`, { cache: "no-store", ...init });
-  if (response.status === 204) return undefined as T;
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "Não foi possível concluir a operação.");
-  return data as T;
-}
 
 function Icon({ name, size = 20 }: { name: string; size?: number }) {
   const common = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
@@ -48,117 +33,35 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
 
 export default function Home() {
   const [tab, setTab] = useState<Tab>("overview");
-  const [dashboard, setDashboard] = useState<Dashboard>({ receipts: [], months: [], available_store_count: 0 });
-  const [shareMode, setShareMode] = useState<"ask" | "always" | "never">("ask");
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [selectedReceipt, setSelectedReceipt] = useState<number | null>(null);
-  const [receiptDetail, setReceiptDetail] = useState<{ receipt: Receipt; items: Item[] } | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<Receipt | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState("");
   const deletePending = useRef(false);
   const modalRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const receiptOpener = useRef<HTMLElement | null>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [qrUrl, setQrUrl] = useState("");
-  const [accessKey, setAccessKey] = useState("");
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [share, setShare] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [groupByCode, setGroupByCode] = useState(true);
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
-  const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
-  const [quantities, setQuantities] = useState<Record<string, string>>({});
-  const [maxStores, setMaxStores] = useState(1);
-  const [plan, setPlan] = useState<Plan>(null);
-  const [planAttempted, setPlanAttempted] = useState(false);
-  const [planning, setPlanning] = useState(false);
-  const planRequestVersion = useRef(0);
-  const [priceQuery, setPriceQuery] = useState("");
-  const [observations, setObservations] = useState<Observation[]>([]);
-
-  const refresh = async () => {
-    const [data, settings, catalog, refill] = await Promise.all([
-      api<Dashboard>("/dashboard"),
-      api<{ share_mode: "ask" | "always" | "never" }>("/settings"),
-      api<{ products: Product[] }>(`/products?group_by_code=${groupByCode ? 1 : 0}`),
-      api<{ suggestions: Suggestion[] }>(`/replenishment?group_by_code=${groupByCode ? 1 : 0}`),
-    ]);
-    setDashboard(data);
-    setShareMode(settings.share_mode);
-    setProducts(catalog.products);
-    setSuggestions(refill.suggestions);
-    setShare(settings.share_mode === "always");
-  };
-
-  useEffect(() => {
-    refresh().catch((e) => setError(e.message)).finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => {
-    if (tab === "prices") api<{ observations: Observation[] }>(`/prices?q=${encodeURIComponent(priceQuery)}`).then((data) => setObservations(data.observations)).catch((e) => setError(e.message));
-  }, [tab, priceQuery]);
+  const catalog = useCatalog(setError, setNotice, () => planningState.reset());
+  const planningState = usePlanning(catalog.groupByCode, deletePending, setError);
+  const prices = usePrices(tab === "prices", setError);
+  const receipts = useReceipts({
+    deletePending, refresh: catalog.refresh, refreshPrices: prices.refreshPrices,
+    invalidatePlanning: planningState.invalidate, resetPlanning: planningState.reset,
+    beforeOpen: () => { receiptOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; },
+    onDeleted: () => requestAnimationFrame(() => mainRef.current?.focus()),
+    setError, setNotice,
+  });
+  const importer = useReceiptImport({
+    share: catalog.share, refresh: catalog.refresh, openReceipt: receipts.openReceipt,
+    onSaved: () => setTab("overview"), setError, setNotice,
+  });
+  const { dashboard, shareMode, share, setShare, loading, products, groupByCode, suggestions, saveSettings, dismissSuggestion, changeGrouping } = catalog;
+  const { selectedProducts, setSelectedProducts, quantities, setQuantities, maxStores, setMaxStores, plan, setPlan, planAttempted, setPlanAttempted, planning, runPlan } = planningState;
+  const { priceQuery, setPriceQuery, observations } = prices;
+  const { selectedReceipt, setSelectedReceipt, receiptDetail, setReceiptDetail, deleteTarget, setDeleteTarget, deleting, deleteError, setDeleteError, openReceipt, updateSharing, deleteReceipt } = receipts;
+  const { file, setFile, qrUrl, setQrUrl, accessKey, setAccessKey, preview, setPreview, busy, previewImport, saveImport } = importer;
 
   useEffect(() => {
     if (selectedReceipt) modalRef.current?.querySelector<HTMLElement>(".close")?.focus();
   }, [selectedReceipt]);
-
-  const openReceipt = async (id: number) => {
-    receiptOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setError("");
-    try {
-      const detail = await api<{ receipt: Receipt; items: Item[] }>(`/receipts/${id}`);
-      setReceiptDetail(detail);
-      setSelectedReceipt(id);
-      setDeleteError("");
-    } catch (e) { setError((e as Error).message); }
-  };
-
-  const sourceData = () => {
-    const form = new FormData();
-    if (file) form.append("receipt_html", file);
-    if (qrUrl.trim()) form.append("qr_url", qrUrl.trim());
-    if (accessKey.trim()) form.append("access_key", accessKey.trim());
-    return form;
-  };
-
-  const previewImport = async () => {
-    setBusy(true); setError(""); setPreview(null);
-    try {
-      const data = await api<{ receipt: Preview }>("/receipts/preview", { method: "POST", body: sourceData() });
-      setPreview(data.receipt);
-    } catch (e) {
-      console.warn("Receipt preview failed", { source: file ? "html" : "qr_url", error: e });
-      setError((e as Error).message);
-    }
-    finally { setBusy(false); }
-  };
-
-  const saveImport = async () => {
-    setBusy(true); setError("");
-    try {
-      const form = sourceData(); form.append("share", share ? "yes" : "no");
-      const data = await api<{ id: number }>("/receipts", { method: "POST", body: form });
-      await refresh();
-      setPreview(null); setFile(null); setQrUrl(""); setAccessKey("");
-      setNotice("Nota adicionada ao seu histórico.");
-      setTab("overview");
-      await openReceipt(data.id);
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
-  };
-
-  const updateSharing = async (id: number, shared: boolean) => {
-    try {
-      await api(`/receipts/${id}/sharing`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shared }) });
-      await refresh(); await openReceipt(id);
-      setNotice(shared ? "Preços desta nota compartilhados." : "Preços desta nota removidos da página pública.");
-    } catch (e) { setError((e as Error).message); }
-  };
 
   const cancelDelete = () => {
     if (deletePending.current) return;
@@ -183,78 +86,6 @@ export default function Home() {
     const first = controls[0], last = controls[controls.length - 1];
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-  };
-
-  const deleteReceipt = async (receipt: Receipt) => {
-    if (deletePending.current) return;
-    deletePending.current = true;
-    // A response based on the old receipt history must not restore an estimate.
-    planRequestVersion.current++;
-    setPlanning(false);
-    setDeleting(true); setDeleteError("");
-    try {
-      await api<void>(`/receipts/${receipt.id}`, { method: "DELETE" });
-      setSelectedReceipt(null);
-      setReceiptDetail(null);
-      setDeleteTarget(null);
-      setSelectedProducts([]);
-      setQuantities({});
-      setPlan(null);
-      setPlanAttempted(false);
-      setNotice("Nota excluída do seu histórico.");
-      requestAnimationFrame(() => mainRef.current?.focus());
-      const results = await Promise.allSettled([refresh(), api<{ observations: Observation[] }>(`/prices?q=${encodeURIComponent(priceQuery)}`)]);
-      if (results[1].status === "fulfilled") setObservations(results[1].value.observations);
-      if (results.some((result) => result.status === "rejected")) setError("Nota excluída, mas não foi possível atualizar todos os dados. Recarregue a página.");
-    } catch (e) { setDeleteError(`Não foi possível excluir a nota: ${(e as Error).message} Tente novamente.`); }
-    finally { deletePending.current = false; setDeleting(false); }
-  };
-
-  const saveSettings = async (mode: typeof shareMode) => {
-    try {
-      await api("/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ share_mode: mode }) });
-      setShareMode(mode); setShare(mode === "always");
-      setNotice("Preferência salva para as próximas notas.");
-    } catch (e) { setError((e as Error).message); }
-  };
-
-  const runPlan = async () => {
-    if (deletePending.current) return;
-    const version = ++planRequestVersion.current;
-    setPlanning(true); setError("");
-    try {
-      const data = await api<{ plan: Plan }>("/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ products: selectedProducts, quantities, max_stores: maxStores, group_by_code: groupByCode }) });
-      if (version !== planRequestVersion.current) return;
-      setPlan(data.plan);
-      setPlanAttempted(true);
-    } catch (e) {
-      if (version === planRequestVersion.current) setError((e as Error).message);
-    }
-    finally { if (version === planRequestVersion.current) setPlanning(false); }
-  };
-
-  const dismissSuggestion = async (productKey: string) => {
-    try {
-      await api("/replenishment/dismiss", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ product_key: productKey, group_by_code: groupByCode }) });
-      setSuggestions((current) => current.filter((item) => item.product_key !== productKey));
-    } catch (e) { setError((e as Error).message); }
-  };
-
-  const changeGrouping = async (enabled: boolean) => {
-    setError("");
-    try {
-      const [catalog, refill] = await Promise.all([
-        api<{ products: Product[] }>(`/products?group_by_code=${enabled ? 1 : 0}`),
-        api<{ suggestions: Suggestion[] }>(`/replenishment?group_by_code=${enabled ? 1 : 0}`),
-      ]);
-      setProducts(catalog.products);
-      setSuggestions(refill.suggestions);
-      setSelectedProducts([]);
-      setQuantities({});
-      setPlan(null);
-      setPlanAttempted(false);
-      setGroupByCode(enabled);
-    } catch (e) { setError((e as Error).message); }
   };
 
   const totalSpend = useMemo(() => dashboard.months.reduce((sum, month) => sum + Number(month.spend), 0), [dashboard]);

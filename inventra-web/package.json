@@ -5,7 +5,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:plan-deletion": "node --test tests/plan-deletion-race.cjs"
+    "test:plan-deletion": "node --test tests/plan-deletion-race.cjs",
+    "test:workspace": "node --test tests/workspace-flows.cjs"
   },
   "dependencies": {
     "@emotion/cache": "^11.14.0",
