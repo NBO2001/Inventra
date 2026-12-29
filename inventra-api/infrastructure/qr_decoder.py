@@ -1,11 +1,11 @@
 """Decode NFC-e QR photos without persisting successful images or QR payloads."""
 
-from io import BytesIO
 import re
+from io import BytesIO
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
-from PIL import Image, ImageOps, UnidentifiedImageError
 import zxingcpp
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 SEFAZ_HOST = "sistemas.sefaz.am.gov.br"
 SEFAZ_PATH = "/nfceweb/consultarNFCe.jsp"

@@ -1,10 +1,11 @@
 """Inventra API routes module."""
 
 import json
+
 from flask import Blueprint, current_app, jsonify, request
 
-from infrastructure.qr_decoder import QrDecodeError, decode_qr_image
 from infrastructure.qr_debug import qr_image_suffix, save_qr_failure
+from infrastructure.qr_decoder import QrDecodeError, decode_qr_image
 
 bp = Blueprint("qr", __name__)
 

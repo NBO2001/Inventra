@@ -1,8 +1,8 @@
 """Inventra API infrastructure module."""
 
 import psycopg
-from psycopg.rows import dict_row
 from flask import current_app, g
+from psycopg.rows import dict_row
 
 
 def db():

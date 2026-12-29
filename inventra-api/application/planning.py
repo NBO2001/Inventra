@@ -85,7 +85,9 @@ def optimize_trip(selected: list[dict], limit: int, group_by_code: bool = False)
     return best
 
 
-def _select_plan_items(keys: list[str], overrides: dict, group_by_code: bool = False) -> list[dict]:
+def _select_plan_items(
+    keys: list[str], overrides: dict, group_by_code: bool = False
+) -> list[dict]:
     identity = product_identity(group_by_code)
     rows = db().execute(f"""SELECT * FROM (
         SELECT DISTINCT ON ({identity}) {identity} AS product_key, i.name, i.unit, i.quantity,

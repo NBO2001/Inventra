@@ -6,7 +6,12 @@ from flask import Blueprint, current_app, jsonify, request
 
 from application.product_grouping import product_identity
 from application.receipt_import import parse_receipt_source
-from domain.receipt_helpers import combine_receipt_items, product_key, public_receipt, summarize_months
+from domain.receipt_helpers import (
+    combine_receipt_items,
+    product_key,
+    public_receipt,
+    summarize_months,
+)
 from domain.receipt_parser import ReceiptParseError
 from infrastructure.database import db
 
@@ -44,6 +49,7 @@ def api_dashboard():
 @bp.route("/api/receipts/preview", methods=["POST"])
 def api_preview():
     try:
+
         return jsonify(receipt=public_receipt(receipt_from_request()))
     except (ReceiptParseError, OSError, ValueError) as exc:
         current_app.logger.warning(
@@ -109,7 +115,12 @@ def api_create_receipt():
             ],
         )
         db().commit()
-        return jsonify(id=receipt_id, item_count=len(combine_receipt_items(parsed["items"]))), 201
+        return (
+            jsonify(
+                id=receipt_id, item_count=len(combine_receipt_items(parsed["items"]))
+            ),
+            201,
+        )
     except (ReceiptParseError, OSError, ValueError) as exc:
         return jsonify(error=str(exc)), 400
 
@@ -142,20 +153,31 @@ def api_receipt_detail(receipt_id):
 @bp.route("/api/receipts/<int:receipt_id>", methods=["DELETE"])
 def api_delete_receipt(receipt_id):
     grouped_identity = product_identity(True)
-    affected_items = db().execute(
-        f"""SELECT i.product_key, {grouped_identity} AS grouped_key
-        FROM items i WHERE i.receipt_id = %s""", (receipt_id,)
-    ).fetchall()
-    affected_keys = list({
-        key for item in affected_items
-        for key in (item["product_key"], item["grouped_key"])
-    })
-    deleted = db().execute(
-        "DELETE FROM receipts WHERE id = %s RETURNING id", (receipt_id,)
-    ).fetchone()
+    affected_items = (
+        db()
+        .execute(
+            f"""SELECT i.product_key, {grouped_identity} AS grouped_key
+        FROM items i WHERE i.receipt_id = %s""",
+            (receipt_id,),
+        )
+        .fetchall()
+    )
+    affected_keys = list(
+        {
+            key
+            for item in affected_items
+            for key in (item["product_key"], item["grouped_key"])
+        }
+    )
+    deleted = (
+        db()
+        .execute("DELETE FROM receipts WHERE id = %s RETURNING id", (receipt_id,))
+        .fetchone()
+    )
     if not deleted:
         return jsonify(error="Receipt not found."), 404
-    db().execute(f"""DELETE FROM dismissed_suggestions d
+    db().execute(
+        f"""DELETE FROM dismissed_suggestions d
         WHERE d.product_key = ANY(%s)
         AND NOT EXISTS (SELECT 1 FROM items i
             WHERE i.product_key = d.product_key OR {grouped_identity} = d.product_key)""",

@@ -1,21 +1,21 @@
-from datetime import date
-from io import BytesIO
 import os
 import sqlite3
+from datetime import date
+from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 
-import pytest
 import psycopg
-from psycopg import sql
-from PIL import Image
+import pytest
 import zxingcpp
+from PIL import Image
+from psycopg import sql
 
 from app import app, db
-from import_sqlite import import_sqlite
-from migrate import DEFAULT_URL, migrate
 from domain.receipt_helpers import combine_receipt_items
 from domain.receipt_parser import parse_receipt
+from import_sqlite import import_sqlite
+from migrate import DEFAULT_URL, migrate
 
 SAMPLE = (
     Path(__file__).resolve().parents[2]
@@ -118,12 +118,26 @@ def test_parser_reads_sample_without_raw_private_data():
 
 def test_repeated_receipt_code_combines_quantity_and_amount():
     lines = [
-        {"name": "CHEIRO VERDE UN MISTO", "code": "22968", "unit": "UN",
-         "quantity": "1", "unit_price": "4.29", "amount": "4.29"}
+        {
+            "name": "CHEIRO VERDE UN MISTO",
+            "code": "22968",
+            "unit": "UN",
+            "quantity": "1",
+            "unit_price": "4.29",
+            "amount": "4.29",
+        }
         for _ in range(4)
     ]
-    lines.append({"name": "OUTRO ITEM", "code": "22969", "unit": "UN",
-                  "quantity": "1", "unit_price": "2.00", "amount": "2.00"})
+    lines.append(
+        {
+            "name": "OUTRO ITEM",
+            "code": "22969",
+            "unit": "UN",
+            "quantity": "1",
+            "unit_price": "2.00",
+            "amount": "2.00",
+        }
+    )
     combined = combine_receipt_items(lines)
     assert len(combined) == 2
     assert combined[0]["name"] == "CHEIRO VERDE UN MISTO"
@@ -223,7 +237,9 @@ def test_import_dashboard_duplicate_and_withdrawal(client):
     assert "access_key" not in preview.json["receipt"]
     assert "store_cnpj" not in preview.json["receipt"]
     assert len(preview.json["receipt"]["items"]) == 5
-    milk = next(item for item in preview.json["receipt"]["items"] if item["code"] == "23951")
+    milk = next(
+        item for item in preview.json["receipt"]["items"] if item["code"] == "23951"
+    )
     assert milk["quantity"] == "3"
     assert milk["amount"] == "20.37"
 
@@ -242,7 +258,10 @@ def test_import_dashboard_duplicate_and_withdrawal(client):
     receipt_id = created.json["id"]
     detail = client.get(f"/api/receipts/{receipt_id}").json
     assert len(detail["items"]) == 5
-    assert next(item for item in detail["items"] if item["code"] == "23951")["amount"] == "20.37"
+    assert (
+        next(item for item in detail["items"] if item["code"] == "23951")["amount"]
+        == "20.37"
+    )
     assert (
         client.post(
             f"/api/receipts/{receipt_id}/sharing", json={"shared": False}
@@ -253,12 +272,33 @@ def test_import_dashboard_duplicate_and_withdrawal(client):
     assert client.get("/api/dashboard").json["months"][0]["count"] == 1
 
 
+def test_access_key_only_previews_and_saves_receipt(client, monkeypatch):
+    key = parse_receipt(SAMPLE.read_text())["access_key"]
+    urls = []
+
+    def fetch(url):
+        urls.append(url)
+        return SAMPLE.read_text()
+
+    monkeypatch.setattr("application.receipt_import.fetch_qr_url", fetch)
+    preview = client.post("/api/receipts/preview", data={"access_key": key})
+    assert preview.status_code == 200
+    assert "access_key" not in preview.json["receipt"]
+    assert urls == [app.config["DEFAULT_SEFAZ_ORIGIN"] + key]
+
+    created = client.post("/api/receipts", data={"access_key": key, "share": "no"})
+    assert created.status_code == 201
+    assert len(urls) == 2
+
+
 def test_delete_receipt_removes_items_shared_prices_and_allows_reimport(client):
     created = upload(client, "yes")
     assert created.status_code == 201
     receipt_id = created.json["id"]
     public_product = client.get("/api/public/products").json["products"][0]
-    assert client.get(f"/api/public/products/{public_product['slug']}").status_code == 200
+    assert (
+        client.get(f"/api/public/products/{public_product['slug']}").status_code == 200
+    )
 
     deleted = client.delete(f"/api/receipts/{receipt_id}")
     assert deleted.status_code == 204
@@ -268,9 +308,13 @@ def test_delete_receipt_removes_items_shared_prices_and_allows_reimport(client):
     assert client.get("/api/dashboard").json["months"] == []
     assert client.get("/api/products").json["products"] == []
     assert client.get("/api/prices").json["observations"] == []
-    assert client.get(f"/api/public/products/{public_product['slug']}").status_code == 404
+    assert (
+        client.get(f"/api/public/products/{public_product['slug']}").status_code == 404
+    )
     with app.app_context():
-        assert db().execute("SELECT COUNT(*) AS count FROM items").fetchone()["count"] == 0
+        assert (
+            db().execute("SELECT COUNT(*) AS count FROM items").fetchone()["count"] == 0
+        )
     assert upload(client).status_code == 201
 
 
@@ -292,19 +336,25 @@ def test_delete_receipt_keeps_other_receipt_and_shared_observations(client):
 
     assert client.delete(f"/api/receipts/{first_id}").status_code == 204
     assert client.get(f"/api/receipts/{second_id}").status_code == 200
-    assert [row["id"] for row in client.get("/api/dashboard").json["receipts"]] == [second_id]
-    assert [row["store"] for row in client.get("/api/prices").json["observations"]] == ["Outro mercado"]
+    assert [row["id"] for row in client.get("/api/dashboard").json["receipts"]] == [
+        second_id
+    ]
+    assert [row["store"] for row in client.get("/api/prices").json["observations"]] == [
+        "Outro mercado"
+    ]
 
 
 def test_delete_receipt_scopes_dismissal_cleanup_to_raw_and_grouped_keys(client):
     with app.app_context():
         connection = db()
         receipt_ids = []
-        for index, (name, code, unit) in enumerate((
-            ("Arroz", " 123 ", "un"),
-            ("Arroz branco", "123", "UN"),
-            ("Feijao", "456", "UN"),
-        )):
+        for index, (name, code, unit) in enumerate(
+            (
+                ("Arroz", " 123 ", "un"),
+                ("Arroz branco", "123", "UN"),
+                ("Feijao", "456", "UN"),
+            )
+        ):
             receipt_id = connection.execute(
                 """INSERT INTO receipts (key_hash, store, issued_at, total, discount)
                 VALUES (%s, 'Mercado', '2026-01-01', '8.00', '0') RETURNING id""",
@@ -318,19 +368,35 @@ def test_delete_receipt_scopes_dismissal_cleanup_to_raw_and_grouped_keys(client)
             )
         connection.commit()
 
-    for key, grouped in (("CODE:123 | UN", True), ("ARROZ | UN", False), ("CODE:456 | UN", True)):
-        assert client.post("/api/replenishment/dismiss", json={
-            "product_key": key, "group_by_code": grouped,
-        }).status_code == 200
+    for key, grouped in (
+        ("CODE:123 | UN", True),
+        ("ARROZ | UN", False),
+        ("CODE:456 | UN", True),
+    ):
+        assert (
+            client.post(
+                "/api/replenishment/dismiss",
+                json={
+                    "product_key": key,
+                    "group_by_code": grouped,
+                },
+            ).status_code
+            == 200
+        )
 
     # A pre-existing unrelated orphan must not be swept up by this deletion.
     with app.app_context():
-        db().execute("INSERT INTO dismissed_suggestions VALUES ('UNRELATED | UN', '2026-01-01')")
+        db().execute(
+            "INSERT INTO dismissed_suggestions VALUES ('UNRELATED | UN', '2026-01-01')"
+        )
         db().commit()
 
     def dismissed_keys():
         with app.app_context():
-            return {row["product_key"] for row in db().execute("SELECT product_key FROM dismissed_suggestions")}
+            return {
+                row["product_key"]
+                for row in db().execute("SELECT product_key FROM dismissed_suggestions")
+            }
 
     assert client.delete(f"/api/receipts/{receipt_ids[2]}").status_code == 204
     assert dismissed_keys() == {"CODE:123 | UN", "ARROZ | UN", "UNRELATED | UN"}
@@ -404,13 +470,15 @@ def test_trip_split_respects_store_limit_and_quantities(client):
 def test_code_grouping_deduplicates_list_and_compares_prices(client):
     with app.app_context():
         connection = db()
-        for index, (store, name, code, unit, price) in enumerate((
-            ("Mercado A", "Arroz Branco 1kg", "12345", "UN", "10.00"),
-            ("Mercado B", "Arroz Bco 1kg", "12345", "UN", "8.00"),
-            ("Mercado A", "Feijao", None, "UN", "6.00"),
-            ("Mercado B", "Feijao", None, "UN", "5.00"),
-            ("Mercado A", "Arroz a granel", "12345", "KG", "7.00"),
-        )):
+        for index, (store, name, code, unit, price) in enumerate(
+            (
+                ("Mercado A", "Arroz Branco 1kg", "12345", "UN", "10.00"),
+                ("Mercado B", "Arroz Bco 1kg", "12345", "UN", "8.00"),
+                ("Mercado A", "Feijao", None, "UN", "6.00"),
+                ("Mercado B", "Feijao", None, "UN", "5.00"),
+                ("Mercado A", "Arroz a granel", "12345", "KG", "7.00"),
+            )
+        ):
             receipt_id = connection.execute(
                 """INSERT INTO receipts
                 (key_hash, store, issued_at, total, discount, shared)
@@ -421,7 +489,15 @@ def test_code_grouping_deduplicates_list_and_compares_prices(client):
                 """INSERT INTO items
                 (receipt_id, name, product_key, code, quantity, unit, unit_price, amount)
                 VALUES (%s, %s, %s, %s, '1', %s, %s, %s)""",
-                (receipt_id, name, f"{name.upper()} | {unit}", code, unit, price, price),
+                (
+                    receipt_id,
+                    name,
+                    f"{name.upper()} | {unit}",
+                    code,
+                    unit,
+                    price,
+                    price,
+                ),
             )
         connection.commit()
 
@@ -429,14 +505,24 @@ def test_code_grouping_deduplicates_list_and_compares_prices(client):
     grouped = client.get("/api/products?group_by_code=1").json["products"]
     assert len(original) == 4
     assert len(grouped) == 3
-    rice = next(item for item in grouped if item["code"] == "12345" and item["unit"] == "UN")
+    rice = next(
+        item for item in grouped if item["code"] == "12345" and item["unit"] == "UN"
+    )
     assert rice["product_key"] == "CODE:12345 | UN"
-    assert next(item for item in grouped if item["name"] == "Feijao")["product_key"] == "FEIJAO | UN"
+    assert (
+        next(item for item in grouped if item["name"] == "Feijao")["product_key"]
+        == "FEIJAO | UN"
+    )
 
-    result = client.post("/api/plan", json={
-        "products": [rice["product_key"]], "group_by_code": True,
-        "max_stores": 1, "quantities": {rice["product_key"]: "2"},
-    })
+    result = client.post(
+        "/api/plan",
+        json={
+            "products": [rice["product_key"]],
+            "group_by_code": True,
+            "max_stores": 1,
+            "quantities": {rice["product_key"]: "2"},
+        },
+    )
     assert result.status_code == 200
     assert result.json["plan"]["coverage"] == 1
     assert result.json["plan"]["count"] == 1

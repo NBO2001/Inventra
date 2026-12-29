@@ -163,6 +163,7 @@ test('workspace hooks preserve import, privacy, grouping, planning and deletion 
             assert((await button.boundingBox()).height >= 44);
           }
           await page.locator('input[type=url]').fill('');
+          assert(await page.getByRole('button', { name: 'Conferir nota' }).isEnabled());
           await page.locator('input[type=file][accept*=html]').setInputFiles(path.resolve(__dirname, '../../inventra-collector/mock-pages/page-mock.html'));
           await page.getByRole('button', { name: 'Conferir nota' }).click();
           await page.getByRole('alert').filter({ hasText: 'Arquivo inválido de teste' }).waitFor();

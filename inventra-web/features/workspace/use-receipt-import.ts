@@ -53,5 +53,17 @@ export function useReceiptImport({ share, refresh, openReceipt, onSaved, setErro
     finally { setBusy(false); }
   };
 
-  return { file, setFile, qrUrl, setQrUrl, accessKey, setAccessKey, preview, setPreview, busy, previewImport, saveImport };
+  return {
+    file,
+    setFile,
+    qrUrl,
+    setQrUrl,
+    accessKey,
+    setAccessKey,
+    preview,
+    setPreview,
+    busy,
+    previewImport,
+    saveImport,
+  };
 }

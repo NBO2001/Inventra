@@ -15,14 +15,20 @@ def combine_receipt_items(items) -> list[dict]:
     for item in items:
         code = str(item.get("code") or "").strip()
         unit = item["unit"].upper()
-        key = ("code", code, unit) if code else ("name", product_key(item["name"], unit))
+        key = (
+            ("code", code, unit) if code else ("name", product_key(item["name"], unit))
+        )
         if key not in combined:
             combined[key] = dict(item)
             continue
         current = combined[key]
-        current["quantity"] = str(Decimal(current["quantity"]) + Decimal(item["quantity"]))
+        current["quantity"] = str(
+            Decimal(current["quantity"]) + Decimal(item["quantity"])
+        )
         current["amount"] = str(Decimal(current["amount"]) + Decimal(item["amount"]))
-        current["unit_price"] = str(Decimal(current["amount"]) / Decimal(current["quantity"]))
+        current["unit_price"] = str(
+            Decimal(current["amount"]) / Decimal(current["quantity"])
+        )
     return list(combined.values())
 
 

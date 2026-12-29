@@ -6,6 +6,7 @@ from urllib.request import Request, urlopen
 from domain.receipt_parser import ReceiptParseError
 
 SEFAZ_HOST = "sistemas.sefaz.am.gov.br"
+DEFAULT_SEFAZ_ORIGIN = f"https://{SEFAZ_HOST}/nfceweb/consultarNFCe.jsp?p="
 
 
 def fetch_qr_url(url: str) -> str:
